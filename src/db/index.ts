@@ -1,38 +1,66 @@
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
-import * as schema from "./schema";
-
-const databaseUrl = process.env.DATABASE_URL;
-
 /**
- * Postgres client (Supabase). When DATABASE_URL is unset the app runs in
- * in-memory demo mode — `db` is null and the data layer falls back to the
- * deterministic seed store.
+ * Supabase PostgREST client.
+ *
+ * The app talks to Supabase over HTTPS via the REST API (PostgREST) using
+ * the secret key — no direct Postgres connection needed, so it works from
+ * any network (local dev, Netlify, IPv4-only machines).
+ *
+ * When SUPABASE_URL / SUPABASE_SECRET_KEY are unset the app runs in
+ * in-memory demo mode (`isDbEnabled === false`).
  */
-export const isDbEnabled = Boolean(databaseUrl);
 
-const globalForDb = globalThis as typeof globalThis & {
-  __isSystemPgPool?: Pool;
-};
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SECRET_KEY;
 
-export const pool: Pool | null =
-  globalForDb.__isSystemPgPool ??
-  (databaseUrl
-    ? new Pool({
-        connectionString: databaseUrl,
-        // Supabase pooler-friendly settings
-        max: 3,
-        idleTimeoutMillis: 10_000,
-        connectionTimeoutMillis: 10_000,
-      })
-    : null);
+export const isDbEnabled = Boolean(supabaseUrl && supabaseKey);
 
-if (pool && process.env.NODE_ENV !== "production") {
-  globalForDb.__isSystemPgPool = pool;
+export class DbError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: string,
+  ) {
+    super(message);
+    this.name = "DbError";
+  }
 }
 
-export const db: NodePgDatabase<typeof schema> | null = pool
-  ? drizzle(pool, { schema })
-  : null;
+interface RestOptions {
+  method?: "GET" | "POST" | "DELETE" | "PATCH";
+  query?: string;
+  body?: unknown;
+  prefer?: string;
+}
 
-export { schema };
+/**
+ * Call PostgREST: rest("workers", { query: "select=*&limit=5" })
+ * or rest("workers", { method: "POST", body: rows, prefer: "return=minimal" })
+ */
+export async function rest<T = unknown>(
+  table: string,
+  { method = "GET", query = "select=*", body, prefer }: RestOptions = {},
+): Promise<T> {
+  if (!supabaseUrl || !supabaseKey) {
+    throw new DbError("Supabase is not configured", 0, "");
+  }
+  const res = await fetch(`${supabaseUrl}/rest/v1/${table}?${query}`, {
+    method,
+    headers: {
+      apikey: supabaseKey,
+      Authorization: `Bearer ${supabaseKey}`,
+      "Content-Type": "application/json",
+      ...(prefer ? { Prefer: prefer } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new DbError(
+      `Supabase ${method} ${table} failed: ${res.status}`,
+      res.status,
+      text.slice(0, 500),
+    );
+  }
+  return (text ? JSON.parse(text) : null) as T;
+}

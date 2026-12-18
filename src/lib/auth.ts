@@ -1,16 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
-import { and, eq, gt } from "drizzle-orm";
-import { db, isDbEnabled, schema } from "@/db";
+import { isDbEnabled, rest } from "@/db";
 
 /**
  * IS SYSTEM session auth.
  *
  * Passwords are stored as salted SHA-256 digests (never plaintext). Sessions
- * are random bearer tokens mirrored into an httpOnly cookie. When DATABASE_URL
- * is set they live in the Postgres `sessions` table so logins survive across
- * serverless instances; otherwise they fall back to a per-process Map for
- * local demo mode.
+ * are random bearer tokens mirrored into an httpOnly cookie. When Supabase is
+ * configured they live in the `sessions` table (via PostgREST) so logins
+ * survive across serverless instances; otherwise they fall back to a
+ * per-process Map for local demo mode.
  */
 
 export type AuthRole = "admin" | "supervisor" | "staff";
@@ -74,14 +73,18 @@ export async function createSession(user: AuthUser): Promise<{ token: string; ex
   const token = randomBytes(24).toString("hex");
   const expiresAt = Date.now() + SESSION_TTL_MS;
 
-  if (isDbEnabled && db) {
-    await db.insert(schema.sessions).values({
-      token,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      title: user.title,
-      expiresAt: new Date(expiresAt),
+  if (isDbEnabled) {
+    await rest("sessions", {
+      method: "POST",
+      prefer: "return=minimal",
+      body: {
+        token,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        title: user.title,
+        expires_at: new Date(expiresAt).toISOString(),
+      },
     });
   } else {
     memorySessions.set(token, { ...user, exp: expiresAt });
@@ -90,8 +93,12 @@ export async function createSession(user: AuthUser): Promise<{ token: string; ex
 }
 
 export async function destroySession(token: string): Promise<void> {
-  if (isDbEnabled && db) {
-    await db.delete(schema.sessions).where(eq(schema.sessions.token, token));
+  if (isDbEnabled) {
+    await rest("sessions", {
+      method: "DELETE",
+      query: `token=eq.${encodeURIComponent(token)}`,
+      prefer: "return=minimal",
+    });
   } else {
     memorySessions.delete(token);
   }
@@ -103,12 +110,15 @@ export async function getSession(): Promise<SessionUser | null> {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
-  if (isDbEnabled && db) {
-    const rows = await db
-      .select()
-      .from(schema.sessions)
-      .where(and(eq(schema.sessions.token, token), gt(schema.sessions.expiresAt, new Date())))
-      .limit(1);
+  if (isDbEnabled) {
+    const rows = await rest<
+      { email: string; name: string; role: string; title: string; expires_at: string }[]
+    >(
+      "sessions",
+      {
+        query: `token=eq.${encodeURIComponent(token)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=email,name,role,title,expires_at&limit=1`,
+      },
+    );
     const row = rows[0];
     if (!row) return null;
     return {
@@ -116,7 +126,7 @@ export async function getSession(): Promise<SessionUser | null> {
       name: row.name,
       role: row.role as AuthRole,
       title: row.title,
-      exp: row.expiresAt.getTime(),
+      exp: new Date(row.expires_at).getTime(),
     };
   }
 
