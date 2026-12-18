@@ -4,7 +4,7 @@ import LoginCard from "@/components/auth/LoginCard";
 export const metadata: Metadata = {
   title: "Sign in",
   description:
-    "Multi-factor IS SYSTEM access: QR badge scan, digital ID PIN, RFID tap or email for supervisors and People Ops.",
+    "Sign in to IS SYSTEM (CREMS) — Coastal Resort Employee Management & Monitoring System — with your authorized email and password.",
 };
 
 export default function LoginPage() {
