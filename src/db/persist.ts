@@ -1,4 +1,4 @@
-import { isDbEnabled, rest } from "./index";
+import { DbError, isDbEnabled, rest } from "./index";
 import { DedupeCache } from "@/lib/scanner";
 import type { Store } from "@/lib/data";
 
@@ -35,12 +35,19 @@ async function insertChunked(
 ): Promise<void> {
   for (let i = 0; i < rows.length; i += CHUNK) {
     const slice = rows.slice(i, i + CHUNK);
-    if (slice.length > 0) {
+    if (slice.length === 0) continue;
+    try {
       await rest(table, {
         method: "POST",
         prefer: "return=minimal",
         body: slice,
       });
+    } catch (err) {
+      if (isMissingTable(err)) {
+        console.warn(`[db] table "${table}" missing — skipping insert (run migrations)`);
+        return;
+      }
+      throw err;
     }
   }
 }
@@ -52,6 +59,15 @@ async function deleteAll(table: string): Promise<void> {
     query: "id=not.is.null",
     prefer: "return=minimal",
   });
+}
+
+/**
+ * True when PostgREST reports the table is missing from the schema cache
+ * (PGRST205) — happens while a migration is still pending. Those tables are
+ * skipped instead of failing the whole write.
+ */
+function isMissingTable(err: unknown): boolean {
+  return err instanceof DbError && err.status === 404 && /PGRST205|42P01|does not exist/i.test(err.body);
 }
 
 type Row = Record<string, unknown>;
@@ -75,6 +91,8 @@ export async function loadStore(): Promise<Store | null> {
     "consents",
     "dsr_requests",
     "audit_log",
+    "vehicles",
+    "access_logs",
   ] as const;
 
   const results = await Promise.all(
@@ -95,6 +113,8 @@ export async function loadStore(): Promise<Store | null> {
     consentRows,
     dsrRows,
     auditRows,
+    vehicleRows,
+    accessLogRows,
   ] = results;
 
   if (workerRows.length === 0) return null;
@@ -277,6 +297,26 @@ export async function loadStore(): Promise<Store | null> {
       detail: a.detail as string,
       createdAt: toIso(a.created_at),
     })),
+    vehicles: vehicleRows.map((v) => ({
+      id: v.id as number,
+      workerId: v.worker_id as number,
+      plateNumber: v.plate_number as string,
+      vehicleType: v.vehicle_type as Store["vehicles"][number]["vehicleType"],
+      color: v.color as string,
+      isActive: v.is_active as boolean,
+      registeredAt: toIso(v.registered_at),
+    })),
+    accessLogs: accessLogRows.map((l) => ({
+      id: l.id as number,
+      workerId: l.worker_id as number,
+      gateCode: l.gate_code as string,
+      direction: l.direction as Store["accessLogs"][number]["direction"],
+      credentialType: l.credential_type as string,
+      credentialValue: l.credential_value as string,
+      result: l.result as Store["accessLogs"][number]["result"],
+      reason: l.reason as string,
+      scannedAt: toIso(l.scanned_at),
+    })),
     punchCache: new DedupeCache(3000),
     nextId: {
       attendance: maxId(attendanceRows),
@@ -293,6 +333,8 @@ export async function loadStore(): Promise<Store | null> {
       consents: maxId(consentRows),
       dsr: maxId(dsrRows),
       audit: maxId(auditRows),
+      vehicles: maxId(vehicleRows),
+      accessLogs: maxId(accessLogRows),
     },
   };
 }
@@ -312,6 +354,8 @@ export async function persistStore(s: Store): Promise<void> {
     "audit_log",
     "dsr_requests",
     "consents",
+    "access_logs",
+    "vehicles",
     "registrations",
     "swaps",
     "tips",
@@ -324,7 +368,15 @@ export async function persistStore(s: Store): Promise<void> {
     "shifts",
     "workers",
   ]) {
-    await deleteAll(t);
+    try {
+      await deleteAll(t);
+    } catch (err) {
+      if (isMissingTable(err)) {
+        console.warn(`[db] table "${t}" missing — skipping delete (run migrations)`);
+        continue;
+      }
+      throw err;
+    }
   }
 
   await insertChunked(
@@ -554,6 +606,34 @@ export async function persistStore(s: Store): Promise<void> {
       entity_id: a.entityId,
       detail: a.detail,
       created_at: a.createdAt,
+    })),
+  );
+
+  await insertChunked(
+    "vehicles",
+    s.vehicles.map((v) => ({
+      id: v.id,
+      worker_id: v.workerId,
+      plate_number: v.plateNumber,
+      vehicle_type: v.vehicleType,
+      color: v.color,
+      is_active: v.isActive,
+      registered_at: v.registeredAt,
+    })),
+  );
+
+  await insertChunked(
+    "access_logs",
+    s.accessLogs.map((l) => ({
+      id: l.id,
+      worker_id: l.workerId,
+      gate_code: l.gateCode,
+      direction: l.direction,
+      credential_type: l.credentialType,
+      credential_value: l.credentialValue,
+      result: l.result,
+      reason: l.reason,
+      scanned_at: l.scannedAt,
     })),
   );
 }

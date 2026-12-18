@@ -134,6 +134,30 @@ export interface SwapRow {
   decidedAt: string | null;
 }
 
+/** Employee vehicle pass — plate credential scanned at the gate. */
+export interface VehicleRow {
+  id: number;
+  workerId: number;
+  plateNumber: string;
+  vehicleType: "motorcycle" | "car" | "service_truck" | "boat";
+  color: string;
+  isActive: boolean;
+  registeredAt: string;
+}
+
+/** Gate access scan — entry/exit credential event (capstone access_logs). */
+export interface AccessLogRow {
+  id: number;
+  workerId: number;
+  gateCode: string;
+  direction: "entry" | "exit";
+  credentialType: string;
+  credentialValue: string;
+  result: "allowed" | "denied" | "duplicate";
+  reason: string;
+  scannedAt: string;
+}
+
 export interface Store {
   workers: Worker[];
   attendance: AttendanceRecord[];
@@ -149,8 +173,10 @@ export interface Store {
   consents: ConsentRecord[];
   dsrRequests: DataSubjectRequest[];
   auditLog: AuditEntry[];
+  vehicles: VehicleRow[];
+  accessLogs: AccessLogRow[];
   punchCache: DedupeCache;
-  nextId: { attendance: number; shifts: number; tips: number; swaps: number; corrections: number; tasks: number; evaluations: number; applicants: number; broadcasts: number; workers: number; registrations: number; consents: number; dsr: number; audit: number };
+  nextId: { attendance: number; shifts: number; tips: number; swaps: number; corrections: number; tasks: number; evaluations: number; applicants: number; broadcasts: number; workers: number; registrations: number; consents: number; dsr: number; audit: number; vehicles: number; accessLogs: number };
 }
 
 /* ------------------------------------------------------------------ */
@@ -381,6 +407,46 @@ function buildStore(): Store {
     { id: 7, actor: "System", action: "view", entity: "privacy_notice", entityId: "v1.2", detail: "Privacy notice v1.2 published to all employee portals", createdAt: new Date(now.getTime() - 60 * 24 * 3_600_000).toISOString() },
   ];
 
+  const vehicles: VehicleRow[] = [
+    { id: 1, workerId: 1, plateNumber: "NCR-4821", vehicleType: "boat", color: "White outrigger", isActive: true, registeredAt: new Date(now.getTime() - 400 * 24 * 3_600_000).toISOString() },
+    { id: 2, workerId: 2, plateNumber: "NCR-1190", vehicleType: "car", color: "Silver sedan", isActive: true, registeredAt: new Date(now.getTime() - 380 * 24 * 3_600_000).toISOString() },
+    { id: 3, workerId: 3, plateNumber: "NCR-7734", vehicleType: "motorcycle", color: "Red trail bike", isActive: true, registeredAt: new Date(now.getTime() - 350 * 24 * 3_600_000).toISOString() },
+    { id: 4, workerId: 5, plateNumber: "NCR-2208", vehicleType: "service_truck", color: "Resort service van", isActive: true, registeredAt: new Date(now.getTime() - 300 * 24 * 3_600_000).toISOString() },
+    { id: 5, workerId: 9, plateNumber: "NCR-5516", vehicleType: "motorcycle", color: "Blue scooter", isActive: true, registeredAt: new Date(now.getTime() - 200 * 24 * 3_600_000).toISOString() },
+  ];
+
+  // Recent gate scans — entry/exit pairs for the past few days.
+  const accessLogs: AccessLogRow[] = [];
+  let logId = 1;
+  const scanWorkers = [1, 2, 3, 5, 7, 9, 11, 14];
+  for (let d = 0; d < 4; d++) {
+    const day = new Date(now.getTime() - d * 24 * 3_600_000);
+    for (const wid of scanWorkers) {
+      if ((wid + d) % 3 === 0) continue; // not everyone works every day
+      const w = workers[wid - 1];
+      const inH = 6 + ((wid + d) % 3);
+      const outH = inH + 8 + (wid % 2);
+      const entry = new Date(day);
+      entry.setHours(inH, (wid * 7) % 60, 0, 0);
+      const exit = new Date(day);
+      exit.setHours(outH, (wid * 11) % 60, 0, 0);
+      accessLogs.push({
+        id: logId++, workerId: wid, gateCode: d % 2 === 0 ? "GATE-01" : "GATE-02",
+        direction: "entry", credentialType: wid % 2 === 0 ? "qr" : "rfid",
+        credentialValue: `AV-${1000 + wid}`, result: "allowed", reason: "",
+        scannedAt: entry.toISOString(),
+      });
+      accessLogs.push({
+        id: logId++, workerId: wid, gateCode: "GATE-02",
+        direction: "exit", credentialType: "qr",
+        credentialValue: `AV-${1000 + wid}`, result: "allowed", reason: "",
+        scannedAt: exit.toISOString(),
+      });
+      void w;
+    }
+  }
+  accessLogs.sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
+
   return {
     workers,
     attendance,
@@ -396,6 +462,8 @@ function buildStore(): Store {
     consents,
     dsrRequests,
     auditLog,
+    vehicles,
+    accessLogs,
     punchCache: new DedupeCache(3000),
     nextId: {
       attendance: attendance.length + 1,
@@ -412,6 +480,8 @@ function buildStore(): Store {
       consents: consents.length + 1,
       dsr: dsrRequests.length + 1,
       audit: auditLog.length + 1,
+      vehicles: vehicles.length + 1,
+      accessLogs: accessLogs.length + 1,
     },
   };
 }
@@ -1789,3 +1859,346 @@ export async function updateDsrStatus(
 }
 
 export const RESORT_META = RESORT;
+
+/* ------------------------------------------------------------------ */
+/* Gate pass scanning (ported from the PUP Bataan capstone)            */
+/* ------------------------------------------------------------------ */
+
+export const GATE_FOR = { entry: "GATE-01", exit: "GATE-02" } as const;
+const GATE_SCAN_COOLDOWN_MS = 3_500;
+
+export interface GateScanInput {
+  credential: string;
+  gateCode?: string;
+  direction?: "auto" | "entry" | "exit";
+  source?: "camera" | "usb_gun" | "manual";
+}
+
+export interface GateScanResult {
+  ok: boolean;
+  allowed: boolean;
+  action: "OPEN" | "KEEP_CLOSED";
+  result: "allowed" | "denied" | "duplicate";
+  reason: string;
+  direction?: "entry" | "exit";
+  gateCode?: string;
+  worker?: { id: number; code: string; fullName: string; role: string };
+  vehicle?: { id: number; plateNumber: string; vehicleType: string };
+  message: string;
+}
+
+function normalizeCredential(raw: string): string {
+  return String(raw ?? "").replace(/[\u0000-\u001F\u007F]/g, "").trim().toUpperCase();
+}
+
+/**
+ * Resolve a scanned credential to a worker. Order mirrors the capstone:
+ * badge code / structured QR / RFID → worker.code, then plate → vehicle.
+ */
+function resolveCredential(
+  s: Store,
+  credential: string,
+): {
+  worker: Worker | null;
+  vehicle: VehicleRow | null;
+  credentialType: string;
+} {
+  const parsed = parseQrCredential(credential);
+  const norm = normalizeCredential(credential);
+
+  if (parsed) {
+    const worker = s.workers.find(
+      (w) => w.code.toUpperCase() === parsed.code.toUpperCase() && w.status === "active",
+    );
+    if (worker) return { worker, vehicle: null, credentialType: parsed.kind };
+  }
+
+  // Plate number lookup (e.g. "NCR-4821", "ABC 1234")
+  const plateNorm = norm.replace(/[\s-]/g, "");
+  const vehicle = s.vehicles.find(
+    (v) => v.isActive && v.plateNumber.replace(/[\s-]/g, "").toUpperCase() === plateNorm,
+  );
+  if (vehicle) {
+    const worker = s.workers.find((w) => w.id === vehicle.workerId && w.status === "active") ?? null;
+    return { worker, vehicle, credentialType: "plate" };
+  }
+
+  // Bare worker code without AV- prefix ("1001")
+  const bare = norm.match(/^(?:AV-)?(\d{3,6})$/);
+  if (bare) {
+    const worker = s.workers.find(
+      (w) => w.code.toUpperCase() === `AV-${bare[1]}` && w.status === "active",
+    );
+    if (worker) return { worker, vehicle: null, credentialType: "barcode" };
+  }
+
+  return { worker: null, vehicle: null, credentialType: "unknown" };
+}
+
+function lastAllowedLog(s: Store, workerId: number): AccessLogRow | null {
+  return (
+    s.accessLogs.find((l) => l.workerId === workerId && l.result === "allowed") ?? null
+  );
+}
+
+/** Current on-site presence derived from the latest allowed scan. */
+export function gatePresence(s: Store, workerId: number): "inside" | "outside" {
+  const last = lastAllowedLog(s, workerId);
+  return last?.direction === "entry" ? "inside" : "outside";
+}
+
+/**
+ * Process a gate scan — ported from the capstone's process_gate_scan:
+ * credential → person, auto entry/exit direction, 3.5s duplicate cooldown,
+ * 10s anti-double-toggle, access log write.
+ */
+export async function processGateScan(input: GateScanInput): Promise<GateScanResult> {
+  const s = await getStore();
+  const credential = normalizeCredential(input.credential);
+  const now = Date.now();
+
+  if (!credential) {
+    return { ok: false, allowed: false, action: "KEEP_CLOSED", result: "denied", reason: "EMPTY_CREDENTIAL", message: "No credential scanned." };
+  }
+
+  const { worker, vehicle, credentialType } = resolveCredential(s, credential);
+
+  const deny = (reason: string, message: string): GateScanResult => {
+    s.accessLogs.unshift({
+      id: s.nextId.accessLogs++,
+      workerId: worker?.id ?? 0,
+      gateCode: input.gateCode ?? GATE_FOR.entry,
+      direction: input.direction === "exit" ? "exit" : "entry",
+      credentialType,
+      credentialValue: credential.slice(0, 64),
+      result: "denied",
+      reason,
+      scannedAt: new Date().toISOString(),
+    });
+    void persistStore(s);
+    return { ok: false, allowed: false, action: "KEEP_CLOSED", result: "denied", reason, message };
+  };
+
+  if (!worker) {
+    return deny(
+      vehicle ? "VEHICLE_WITHOUT_STAFF" : "UNKNOWN_CREDENTIAL",
+      vehicle
+        ? `Plate ${vehicle.plateNumber} is registered but not linked to active staff.`
+        : "Credential not recognized — not in the employee registry.",
+    );
+  }
+
+  // Direction resolution: explicit or auto (last allowed scan flips it)
+  let direction: "entry" | "exit";
+  if (input.direction === "entry" || input.direction === "exit") {
+    direction = input.direction;
+  } else {
+    const last = lastAllowedLog(s, worker.id);
+    const inside = last ? last.direction === "entry" : false;
+    const tooSoon =
+      last != null &&
+      now - new Date(last.scannedAt).getTime() < AUTO_TOGGLE_MIN_MS;
+    if (tooSoon) {
+      return {
+        ok: false,
+        allowed: false,
+        action: "KEEP_CLOSED",
+        result: "duplicate",
+        reason: "AUTO_TOGGLE_TOO_SOON",
+        direction: inside ? "exit" : "entry",
+        gateCode: GATE_FOR[inside ? "exit" : "entry"],
+        worker: { id: worker.id, code: worker.code, fullName: worker.fullName, role: worker.role },
+        vehicle: vehicle ? { id: vehicle.id, plateNumber: vehicle.plateNumber, vehicleType: vehicle.vehicleType } : undefined,
+        message: `${worker.fullName.split(" ")[0]} scanned moments ago — please wait before re-scanning.`,
+      };
+    }
+    direction = inside ? "exit" : "entry";
+  }
+
+  const gateCode = input.gateCode ?? GATE_FOR[direction];
+
+  // Duplicate cooldown — same worker + gate within 3.5 s
+  const dedupeKey = `gate:${worker.id}:${gateCode}`;
+  if (s.punchCache.isDuplicate(dedupeKey, now)) {
+    s.accessLogs.unshift({
+      id: s.nextId.accessLogs++,
+      workerId: worker.id,
+      gateCode,
+      direction,
+      credentialType,
+      credentialValue: credential.slice(0, 64),
+      result: "duplicate",
+      reason: "DUPLICATE_SCAN_COOLDOWN",
+      scannedAt: new Date().toISOString(),
+    });
+    void persistStore(s);
+    return {
+      ok: false, allowed: false, action: "KEEP_CLOSED", result: "duplicate",
+      reason: "DUPLICATE_SCAN_COOLDOWN", direction, gateCode,
+      worker: { id: worker.id, code: worker.code, fullName: worker.fullName, role: worker.role },
+      message: "Duplicate scan ignored — please wait a moment.",
+    };
+  }
+
+  s.accessLogs.unshift({
+    id: s.nextId.accessLogs++,
+    workerId: worker.id,
+    gateCode,
+    direction,
+    credentialType,
+    credentialValue: credential.slice(0, 64),
+    result: "allowed",
+    reason: "",
+    scannedAt: new Date().toISOString(),
+  });
+  logAudit(
+    s,
+    "Gate Scanner",
+    "punch",
+    "gate_scan",
+    worker.code,
+    `${worker.fullName} ${direction === "entry" ? "entered" : "exited"} via ${gateCode} (${credentialType})`,
+  );
+  await persistStore(s);
+
+  const first = worker.fullName.split(" ")[0];
+  return {
+    ok: true,
+    allowed: true,
+    action: "OPEN",
+    result: "allowed",
+    reason: "ALLOWED",
+    direction,
+    gateCode,
+    worker: { id: worker.id, code: worker.code, fullName: worker.fullName, role: worker.role },
+    vehicle: vehicle ? { id: vehicle.id, plateNumber: vehicle.plateNumber, vehicleType: vehicle.vehicleType } : undefined,
+    message:
+      direction === "entry"
+        ? `Maligayangpaged! ${first} — entry granted at ${gateCode}.`
+        : `Salamat, ${first} — exit granted at ${gateCode}.`,
+  };
+}
+
+export interface AccessLogView extends AccessLogRow {
+  workerName: string;
+  workerCode: string;
+}
+
+export async function listAccessLogs(limit = 100): Promise<AccessLogView[]> {
+  const s = await getStore();
+  const byId = new Map(s.workers.map((w) => [w.id, w]));
+  return s.accessLogs.slice(0, limit).map((l) => ({
+    ...l,
+    workerName: byId.get(l.workerId)?.fullName ?? "Unknown",
+    workerCode: byId.get(l.workerId)?.code ?? "—",
+  }));
+}
+
+export interface GatePresenceRow {
+  workerId: number;
+  workerName: string;
+  workerCode: string;
+  zoneSlug: string;
+  role: string;
+  status: "inside" | "outside";
+  lastScanAt: string | null;
+  lastDirection: "entry" | "exit" | null;
+}
+
+export async function listGatePresence(): Promise<GatePresenceRow[]> {
+  const s = await getStore();
+  return s.workers
+    .filter((w) => w.status === "active")
+    .map((w) => {
+      const last = lastAllowedLog(s, w.id);
+      return {
+        workerId: w.id,
+        workerName: w.fullName,
+        workerCode: w.code,
+        zoneSlug: w.zoneSlug,
+        role: w.role,
+        status: gatePresence(s, w.id),
+        lastScanAt: last?.scannedAt ?? null,
+        lastDirection: last?.direction ?? null,
+      };
+    });
+}
+
+/* ------------------------- Vehicle passes ------------------------- */
+
+export interface VehicleView extends VehicleRow {
+  workerName: string;
+  workerCode: string;
+}
+
+export async function listVehicles(): Promise<VehicleView[]> {
+  const s = await getStore();
+  const byId = new Map(s.workers.map((w) => [w.id, w]));
+  return s.vehicles.map((v) => ({
+    ...v,
+    workerName: byId.get(v.workerId)?.fullName ?? "Unknown",
+    workerCode: byId.get(v.workerId)?.code ?? "—",
+  }));
+}
+
+export async function createVehicle(input: {
+  workerId: number;
+  plateNumber: string;
+  vehicleType: VehicleRow["vehicleType"];
+  color: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const s = await getStore();
+  const worker = s.workers.find((w) => w.id === input.workerId);
+  if (!worker) return { ok: false, message: "Worker not found." };
+  const plate = normalizeCredential(input.plateNumber);
+  if (!plate) return { ok: false, message: "Plate number is required." };
+  if (
+    s.vehicles.some(
+      (v) =>
+        v.isActive &&
+        v.plateNumber.replace(/[\s-]/g, "").toUpperCase() ===
+          plate.replace(/[\s-]/g, ""),
+    )
+  ) {
+    return { ok: false, message: "That plate number is already registered." };
+  }
+  s.vehicles.push({
+    id: s.nextId.vehicles++,
+    workerId: worker.id,
+    plateNumber: plate,
+    vehicleType: input.vehicleType,
+    color: input.color.trim(),
+    isActive: true,
+    registeredAt: new Date().toISOString(),
+  });
+  logAudit(
+    s,
+    "Ops Desk",
+    "create",
+    "vehicle",
+    plate,
+    `Vehicle pass issued to ${worker.fullName} (${input.vehicleType})`,
+  );
+  await persistStore(s);
+  return { ok: true, message: `Vehicle pass issued for ${worker.fullName.split(" ")[0]}.` };
+}
+
+export async function setVehicleActive(
+  id: number,
+  isActive: boolean,
+): Promise<{ ok: boolean; message: string }> {
+  const s = await getStore();
+  const v = s.vehicles.find((row) => row.id === id);
+  if (!v) return { ok: false, message: "Vehicle pass not found." };
+  v.isActive = isActive;
+  logAudit(
+    s,
+    "Ops Desk",
+    isActive ? "approve" : "reject",
+    "vehicle",
+    v.plateNumber,
+    `Vehicle pass ${isActive ? "reactivated" : "revoked"}`,
+  );
+  await persistStore(s);
+  return { ok: true, message: `Vehicle pass ${isActive ? "reactivated" : "revoked"}.` };
+}
