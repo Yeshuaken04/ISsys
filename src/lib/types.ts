@@ -189,6 +189,36 @@ export interface Broadcast {
   createdAt: string;
 }
 
+export interface TipEntry {
+  id: number;
+  workerId: number;
+  workerName: string;
+  workerCode: string;
+  zoneSlug: string;
+  amount: number;
+  hours: number;
+  note: string;
+  entryDate: string;
+  createdAt: string;
+}
+
+export interface SwapRequest {
+  id: number;
+  shiftId: number;
+  requesterId: number;
+  requesterName: string;
+  targetId: number;
+  targetName: string;
+  targetCode: string;
+  shiftDate: string;
+  zoneSlug: string;
+  zoneName: string;
+  note: string;
+  status: "pending" | "approved" | "declined";
+  createdAt: string;
+  decidedAt: string | null;
+}
+
 export interface FairnessSwapSuggestion {
   fromWorkerId: number;
   fromWorker: string;
@@ -254,6 +284,8 @@ export interface OverviewPayload {
   evaluations: Evaluation[];
   applicants: Applicant[];
   broadcasts: Broadcast[];
+  tips: TipEntry[];
+  swaps: SwapRequest[];
   registrations: PendingRegistration[];
   privacy: PrivacyPayload;
 }

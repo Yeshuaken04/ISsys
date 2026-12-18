@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { CalmWatersState } from "@/components/motion/Loaders";
+import SwapRequestsPanel from "@/components/workspaces/SwapRequestsPanel";
 import { StatusPill } from "@/components/motion/Overlays";
 import { useToast } from "@/components/motion/Toast";
 import { useLiveOverview } from "@/lib/use-live";
@@ -321,6 +322,8 @@ export default function SupervisorApprovals({
           )}
         </section>
       </div>
+
+      <SwapRequestsPanel initial={initial} />
     </div>
   );
 }

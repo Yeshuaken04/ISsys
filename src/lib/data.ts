@@ -34,6 +34,8 @@ import type {
   PunchMethod,
   ShiftCard,
   ShiftStatus,
+  SwapRequest,
+  TipEntry,
   Worker,
   Zone,
   ZoneKind,
@@ -109,10 +111,34 @@ interface EvalRow {
   createdAt: string;
 }
 
+interface TipRow {
+  id: number;
+  workerId: number;
+  zoneSlug: string;
+  amount: number;
+  hours: number;
+  note: string;
+  entryDate: string;
+  createdAt: string;
+}
+
+interface SwapRow {
+  id: number;
+  shiftId: number;
+  requesterId: number;
+  targetId: number;
+  note: string;
+  status: "pending" | "approved" | "declined";
+  createdAt: string;
+  decidedAt: string | null;
+}
+
 interface Store {
   workers: Worker[];
   attendance: AttendanceRecord[];
   shifts: ShiftRow[];
+  tips: TipRow[];
+  swaps: SwapRow[];
   corrections: CorrectionRow[];
   tasks: TaskRow[];
   evaluations: EvalRow[];
@@ -123,7 +149,7 @@ interface Store {
   dsrRequests: DataSubjectRequest[];
   auditLog: AuditEntry[];
   punchCache: DedupeCache;
-  nextId: { attendance: number; shifts: number; corrections: number; tasks: number; evaluations: number; applicants: number; broadcasts: number; workers: number; registrations: number; consents: number; dsr: number; audit: number };
+  nextId: { attendance: number; shifts: number; tips: number; swaps: number; corrections: number; tasks: number; evaluations: number; applicants: number; broadcasts: number; workers: number; registrations: number; consents: number; dsr: number; audit: number };
 }
 
 /* ------------------------------------------------------------------ */
@@ -212,6 +238,55 @@ function buildStore(): Store {
     summary: e.summary,
     createdAt: new Date(now.getTime() - (i + 3) * 26 * 3_600_000).toISOString(),
   }));
+
+  const tipSpecs: { workerIdx: number; zoneSlug: string; amount: number; hours: number; note: string; daysAgo: number }[] = [
+    { workerIdx: 0, zoneSlug: "boats", amount: 760, hours: 7.5, note: "Island hopping guest assistance", daysAgo: 0 },
+    { workerIdx: 2, zoneSlug: "beach", amount: 1120, hours: 8, note: "Surf lesson rush coverage", daysAgo: 0 },
+    { workerIdx: 4, zoneSlug: "kitchen", amount: 980, hours: 8, note: "Hapunan Rush line support", daysAgo: 1 },
+    { workerIdx: 6, zoneSlug: "gate", amount: 640, hours: 7, note: "Ferry welcome desk overflow", daysAgo: 1 },
+    { workerIdx: 8, zoneSlug: "pool", amount: 890, hours: 8, note: "Lagoon pool attendant shift", daysAgo: 2 },
+    { workerIdx: 11, zoneSlug: "rooms", amount: 1050, hours: 8, note: "Villa turnover deep clean", daysAgo: 3 },
+  ];
+  const tips: TipRow[] = tipSpecs.map((t, i) => ({
+    id: i + 1,
+    workerId: t.workerIdx + 1,
+    zoneSlug: t.zoneSlug,
+    amount: t.amount,
+    hours: t.hours,
+    note: t.note,
+    entryDate: isoDate(new Date(now.getTime() - t.daysAgo * 86_400_000)),
+    createdAt: new Date(now.getTime() - (t.daysAgo * 86_400_000 + 3_600_000)).toISOString(),
+  }));
+
+  const swaps: SwapRow[] = [];
+  if (shifts[0] && workers.length > 3) {
+    const requester = workers.find((w) => w.id === shifts[0].workerId) ?? workers[0];
+    const target = workers.find((w) => w.id !== requester.id && w.status === "active") ?? workers[1];
+    swaps.push({
+      id: 1,
+      shiftId: shifts[0].id,
+      requesterId: requester.id,
+      targetId: target.id,
+      note: "Family emergency in Brgy. Look — target agreed to cover the handover.",
+      status: "pending",
+      createdAt: new Date(now.getTime() - 5 * 3_600_000).toISOString(),
+      decidedAt: null,
+    });
+    if (shifts[1]) {
+      const requester2 = workers.find((w) => w.id === shifts[1].workerId) ?? workers[2];
+      const target2 = workers.find((w) => w.id !== requester2.id && w.id !== target.id && w.status === "active") ?? workers[3];
+      swaps.push({
+        id: 2,
+        shiftId: shifts[1].id,
+        requesterId: requester2.id,
+        targetId: target2.id,
+        note: "Medical appointment during peak coverage — needs a certified cover.",
+        status: "pending",
+        createdAt: new Date(now.getTime() - 26 * 3_600_000).toISOString(),
+        decidedAt: null,
+      });
+    }
+  }
 
   const applicants: Applicant[] = applicantSeeds.map((a, i) => ({
     id: i + 1,
@@ -309,6 +384,8 @@ function buildStore(): Store {
     workers,
     attendance,
     shifts,
+    tips,
+    swaps,
     corrections,
     tasks,
     evaluations,
@@ -322,6 +399,8 @@ function buildStore(): Store {
     nextId: {
       attendance: attendance.length + 1,
       shifts: shifts.length + 1,
+      tips: tips.length + 1,
+      swaps: swaps.length + 1,
       corrections: corrections.length + 1,
       tasks: tasks.length + 1,
       evaluations: evaluations.length + 1,
@@ -581,6 +660,48 @@ export async function getOverview(): Promise<OverviewPayload> {
     b.createdAt.localeCompare(a.createdAt),
   );
 
+  const tipList: TipEntry[] = [...s.tips]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((t) => {
+      const w = workerMap.get(t.workerId);
+      return {
+        id: t.id,
+        workerId: t.workerId,
+        workerName: w?.fullName ?? "Worker",
+        workerCode: w?.code ?? "—",
+        zoneSlug: t.zoneSlug,
+        amount: t.amount,
+        hours: t.hours,
+        note: t.note,
+        entryDate: t.entryDate,
+        createdAt: t.createdAt,
+      };
+    });
+
+  const swapList: SwapRequest[] = [...s.swaps]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((sw) => {
+      const shift = s.shifts.find((sh) => sh.id === sw.shiftId);
+      const requester = workerMap.get(sw.requesterId);
+      const target = workerMap.get(sw.targetId);
+      return {
+        id: sw.id,
+        shiftId: sw.shiftId,
+        requesterId: sw.requesterId,
+        requesterName: requester?.fullName ?? "Worker",
+        targetId: sw.targetId,
+        targetName: target?.fullName ?? "Worker",
+        targetCode: target?.code ?? "—",
+        shiftDate: shift?.shiftDate ?? "",
+        zoneSlug: shift?.zoneSlug ?? "gate",
+        zoneName: zoneName.get(shift?.zoneSlug ?? "") ?? "Zone",
+        note: sw.note,
+        status: sw.status,
+        createdAt: sw.createdAt,
+        decidedAt: sw.decidedAt,
+      };
+    });
+
   return {
     generatedAt: now.toISOString(),
     resortName: RESORT.name,
@@ -604,6 +725,8 @@ export async function getOverview(): Promise<OverviewPayload> {
     evaluations: evalList,
     applicants: s.applicants,
     broadcasts: broadcastList,
+    tips: tipList,
+    swaps: swapList,
     registrations: [...s.registrations].sort((a, b) =>
       b.submittedAt.localeCompare(a.submittedAt),
     ),
@@ -986,6 +1109,209 @@ const MAX_IMPORT_ROWS = 500;
  * re-validated server-side, duplicates are dropped by name/phone, valid rows
  * are committed in one batch and a single audit entry records the batch.
  */
+/* ------------------------------------------------------------------ */
+/* Tips & shift swaps (ported from CREMS operations)                    */
+/* ------------------------------------------------------------------ */
+
+function toMinutes(t: string): number {
+  const [h, m] = t.split(":").map(Number);
+  return h * 60 + (m || 0);
+}
+
+function shiftsOverlap(
+  aStart: string,
+  aEnd: string,
+  bStart: string,
+  bEnd: string,
+): boolean {
+  return toMinutes(aStart) < toMinutes(bEnd) && toMinutes(bStart) < toMinutes(aEnd);
+}
+
+export async function createTip(input: {
+  workerId: number;
+  amount: number;
+  hours?: number;
+  note?: string;
+  zoneSlug?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const s = store!;
+  const worker = s.workers.find((w) => w.id === input.workerId);
+  if (!worker) return { ok: false, message: "Unknown worker." };
+  const amount = Number(input.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, message: "Tip amount must be a positive number." };
+  }
+  const hours = Number(input.hours);
+  const tip: TipRow = {
+    id: s.nextId.tips++,
+    workerId: worker.id,
+    zoneSlug: input.zoneSlug ?? worker.zoneSlug,
+    amount: round(amount, 2),
+    hours: Number.isFinite(hours) && hours > 0 ? round(hours, 2) : 0,
+    note: (input.note ?? "").trim(),
+    entryDate: isoDate(new Date()),
+    createdAt: new Date().toISOString(),
+  };
+  s.tips.push(tip);
+  logAudit("Supervisor", "create", "tip", `TIP-${tip.id}`, `${worker.fullName} · PHP ${tip.amount} tip recorded`);
+  return { ok: true, message: `PHP ${tip.amount.toFixed(2)} tip logged for ${worker.fullName}.` };
+}
+
+export async function createSwapRequest(input: {
+  shiftId: number;
+  targetWorkerId: number;
+  note?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const s = store!;
+  const shift = s.shifts.find((sh) => sh.id === input.shiftId);
+  if (!shift) return { ok: false, message: "Shift not found." };
+  if (shift.status === "swap_requested") {
+    return { ok: false, message: "This shift already has a pending swap request." };
+  }
+  const target = s.workers.find((w) => w.id === input.targetWorkerId);
+  if (!target || target.status !== "active") {
+    return { ok: false, message: "Choose an active teammate to cover." };
+  }
+  if (target.id === shift.workerId) {
+    return { ok: false, message: "The cover worker cannot be the shift owner." };
+  }
+  const requester = s.workers.find((w) => w.id === shift.workerId);
+  const swap: SwapRow = {
+    id: s.nextId.swaps++,
+    shiftId: shift.id,
+    requesterId: shift.workerId,
+    targetId: target.id,
+    note: (input.note ?? "").trim() || "Coverage request",
+    status: "pending",
+    createdAt: new Date().toISOString(),
+    decidedAt: null,
+  };
+  s.swaps.push(swap);
+  shift.status = "swap_requested";
+  logAudit(
+    requester?.fullName ?? "Worker",
+    "create",
+    "swap_request",
+    `SW-${swap.id}`,
+    `Swap requested: ${requester?.fullName ?? "?"} → ${target.fullName} for ${shift.shiftDate} ${shift.startTime}`,
+  );
+  return { ok: true, message: `Swap request sent to ${target.fullName}.` };
+}
+
+export async function decideSwap(
+  id: number,
+  decision: "approved" | "declined",
+): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const s = store!;
+  const swap = s.swaps.find((sw) => sw.id === id);
+  if (!swap) return { ok: false, message: "Swap request not found." };
+  if (swap.status !== "pending") {
+    return { ok: false, message: "This swap was already decided." };
+  }
+  const shift = s.shifts.find((sh) => sh.id === swap.shiftId);
+  const target = s.workers.find((w) => w.id === swap.targetId);
+  const requester = s.workers.find((w) => w.id === swap.requesterId);
+
+  if (decision === "approved") {
+    if (!shift || !target || target.status !== "active") {
+      return { ok: false, message: "Target worker or shift is no longer available." };
+    }
+    const clash = s.shifts.find(
+      (sh) =>
+        sh.id !== shift.id &&
+        sh.workerId === target.id &&
+        sh.shiftDate === shift.shiftDate &&
+        shiftsOverlap(sh.startTime, sh.endTime, shift.startTime, shift.endTime),
+    );
+    if (clash) {
+      return {
+        ok: false,
+        message: `${target.fullName} already has an overlapping shift on ${shift.shiftDate} — pick another cover.`,
+      };
+    }
+    shift.workerId = target.id;
+    shift.status = "approved";
+  } else if (shift) {
+    shift.status = "scheduled";
+  }
+
+  swap.status = decision;
+  swap.decidedAt = new Date().toISOString();
+  logAudit(
+    "Supervisor",
+    decision === "approved" ? "approve" : "reject",
+    "swap_request",
+    `SW-${swap.id}`,
+    `Swap ${decision} · ${requester?.fullName ?? "?"} → ${target?.fullName ?? "?"} · ${shift?.shiftDate ?? ""}`,
+  );
+  return {
+    ok: true,
+    message:
+      decision === "approved"
+        ? `Swap approved — ${target?.fullName ?? "cover"} now owns the ${shift?.shiftDate ?? ""} shift.`
+        : "Swap declined — original assignment unchanged.",
+  };
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Copy a published week forward 7 days, skipping overlapping assignments. */
+export async function copyWeekShifts(
+  startDate: string,
+): Promise<{ ok: boolean; message: string; copied: number; skipped: number }> {
+  ensureSeeded();
+  const s = store!;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    return { ok: false, message: "Start date must be YYYY-MM-DD.", copied: 0, skipped: 0 };
+  }
+  const endDate = addDays(startDate, 6);
+  const rows = s.shifts.filter(
+    (sh) => sh.shiftDate >= startDate && sh.shiftDate <= endDate,
+  );
+  let copied = 0;
+  let skipped = 0;
+  for (const sh of rows) {
+    const shiftDate = addDays(sh.shiftDate, 7);
+    const clash = s.shifts.find(
+      (other) =>
+        other.workerId === sh.workerId &&
+        other.shiftDate === shiftDate &&
+        shiftsOverlap(other.startTime, other.endTime, sh.startTime, sh.endTime),
+    );
+    if (clash) {
+      skipped++;
+      continue;
+    }
+    s.shifts.push({
+      id: s.nextId.shifts++,
+      workerId: sh.workerId,
+      zoneSlug: sh.zoneSlug,
+      title: sh.title,
+      shiftDate,
+      startTime: sh.startTime,
+      endTime: sh.endTime,
+      status: "scheduled",
+      note: sh.note,
+      sortIndex: s.shifts.length,
+    });
+    copied++;
+  }
+  logAudit("Supervisor", "create", "shift", `WEEK-${startDate}`, `Copied ${copied} shifts forward one week (${skipped} overlaps skipped)`);
+  return {
+    ok: true,
+    message: `${copied} shifts copied forward one week${skipped ? ` · ${skipped} overlaps skipped` : ""}.`,
+    copied,
+    skipped,
+  };
+}
+
 export async function importWorkers(
   rows: WorkerImportRow[],
 ): Promise<WorkerImportResult> {

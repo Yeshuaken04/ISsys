@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { StatusPill } from "@/components/motion/Overlays";
+import DigitalIDBadge from "@/components/workspaces/DigitalIDBadge";
 import {
   STATUS_META,
   avatarStyle,
@@ -210,6 +211,11 @@ export default function Employee201File({
               </ul>
             </div>
           ) : null}
+        </section>
+
+        {/* Digital ID badge (ported from CREMS DigitalIDCard) */}
+        <section className="surface-paper flex items-start justify-center rounded-[14px] p-6 lg:col-span-12">
+          <DigitalIDBadge worker={worker} zone={zone} />
         </section>
       </div>
     </div>

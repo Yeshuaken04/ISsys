@@ -24,6 +24,7 @@ import {
   FileSpreadsheet,
   IdCard,
   LayoutDashboard,
+  LogOut,
   Map,
   Menu,
   Moon,
@@ -58,6 +59,8 @@ interface AppShellProps {
   scheduled: number;
   fairnessIndex: number;
   pendingApprovals: number;
+  userName?: string;
+  userRole?: string;
 }
 
 const BRANCHES = [
@@ -111,6 +114,8 @@ export default function AppShell({
   scheduled,
   fairnessIndex,
   pendingApprovals,
+  userName = "AVEN Ops",
+  userRole = "admin",
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -333,6 +338,16 @@ export default function AppShell({
           <div className={cn("border-t border-[var(--hairline)] p-3", collapsed && "px-2")}>
             {!collapsed ? (
               <div className="mb-2.5 rounded-[8px] border border-[var(--hairline)] bg-[var(--bg)]/70 px-3 py-2">
+                <p className="truncate text-[12px] font-semibold text-[var(--fg-heading)]">
+                  {userName}
+                </p>
+                <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
+                  {userRole} session
+                </p>
+              </div>
+            ) : null}
+            {!collapsed ? (
+              <div className="mb-2.5 rounded-[8px] border border-[var(--hairline)] bg-[var(--bg)]/70 px-3 py-2">
                 <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.14em]">
                   <span className="text-[var(--fg-muted)]">Fairness Index</span>
                   <strong className="text-[var(--fg-heading)]">{fairnessIndex}/100</strong>
@@ -374,6 +389,23 @@ export default function AppShell({
                   Collapse rail
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/auth/logout", { method: "POST" });
+                router.push("/login");
+                router.refresh();
+              }}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-[8px] px-3 py-1.5 text-[11.5px] font-medium text-[#C73E20] hover:bg-[#C73E20]/8",
+                collapsed && "justify-center px-0",
+              )}
+              aria-label="Sign out"
+            >
+              <LogOut className="size-4" strokeWidth={1.6} aria-hidden />
+              {!collapsed ? "Sign out" : null}
             </button>
           </div>
         </motion.aside>

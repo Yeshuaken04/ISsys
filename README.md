@@ -28,6 +28,12 @@ broadcasts. All data is sample data.
 | `npm run lint` | ESLint |
 | `npm test` | Vitest — attendance rules, conflict detection, fairness index, swap suggestions, scanner pipeline (`src/lib/logic.test.ts`, `src/lib/scanner.test.ts`) |
 
+**Session auth:** `/app/*` requires a signed-in session (`src/lib/auth.ts`,
+httpOnly cookie, 12 h expiry, salted SHA-256 demo accounts). Demo logins are
+listed on `/login`: `admin@is-system.demo / admin123`,
+`supervisor@is-system.demo / super123`, `peopleops@is-system.demo / ops123`.
+Worker badge/PIN flows at `/m` stay session-free.
+
 **Reset demo data:** `POST /api/reset` restores the deterministic seed (mutations
 live in-memory for the server process lifetime).
 
@@ -59,7 +65,7 @@ cooldown), `KeystrokeBurstDetector` (HID-vs-human ~35 ms inter-key),
 - **Auth:** `/login` · `/signup` (→ `/onboarding`) · `/forgot-password` · `/onboarding`
 - **Worker:** `/worker` · `/m` (mobile app, device frame on desktop, PWA manifest)
 - **App:** `/app/dashboard · attendance · schedule · shifts · assignments · employees (+/[id]) · directory · performance · monitoring · map · planning · recruitment · reports · inbox · assistant · billing · settings · portal · admin · hospitality · supervisor`
-- **API:** `/api/overview` `/api/attendance` `/api/shifts` `/api/corrections` `/api/tasks` `/api/applicants` `/api/evaluations` `/api/broadcasts` `/api/workers` (+`/import` bulk onboarding) `/api/registrations` `/api/privacy` `/api/health` `/api/reset`
+- **API:** `/api/overview` `/api/attendance` `/api/shifts` `/api/corrections` `/api/tasks` `/api/applicants` `/api/evaluations` `/api/broadcasts` `/api/workers` (+`/import` bulk onboarding) `/api/tips` `/api/swaps` (create/decide/copy-week) `/api/auth/*` `/api/registrations` `/api/privacy` `/api/health` `/api/reset`
 - **System:** custom 404, `error.tsx`, `/offline`-style empty states
 
 ## Business rules

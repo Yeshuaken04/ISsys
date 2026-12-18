@@ -80,17 +80,51 @@ export default function LoginCard() {
   const activeRole = ROLES.find((r) => r.key === role) ?? ROLES[0];
   const qr = useMemo(() => seededQr(`CR-1001-${activeRole.key}`, 21), [activeRole.key]);
 
-  const submit = (label: string) => {
+  /** Real session sign-in — sets the httpOnly cookie via /api/auth/login. */
+  const signIn = async (mail: string, pass: string, label: string) => {
     if (loading) return;
     setLoading(true);
-    toast.push({
-      title: "Identity verified",
-      description: `${label} accepted · opening the ${activeRole.label.toLowerCase()} workspace.`,
-      tone: "success",
-    });
-    window.setTimeout(() => {
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: mail, password: pass }),
+      });
+      const json = (await res.json()) as { ok: boolean; message?: string; user?: { name: string } };
+      if (!json.ok) {
+        toast.push({ title: "Sign-in failed", description: json.message ?? "Invalid credentials.", tone: "warning" });
+        return;
+      }
+      toast.push({
+        title: "Maligayang paging!",
+        description: `${label} accepted · opening the ${activeRole.label.toLowerCase()} workspace.`,
+        tone: "success",
+      });
       router.push(activeRole.destination);
-    }, 900);
+      router.refresh();
+    } catch {
+      toast.push({ title: "Sign-in failed", description: "Could not reach the auth service.", tone: "warning" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /** Simulated badge methods map onto the demo staff accounts. */
+  const submit = (label: string) => {
+    if (activeRole.key === "worker") {
+      toast.push({
+        title: "Identity verified",
+        description: `${label} accepted · opening the worker app.`,
+        tone: "success",
+      });
+      window.setTimeout(() => router.push(activeRole.destination), 700);
+      return;
+    }
+    const demo =
+      activeRole.key === "admin"
+        ? { email: "admin@is-system.demo", password: "admin123" }
+        : { email: "supervisor@is-system.demo", password: "super123" };
+    void signIn(demo.email, demo.password, label);
   };
 
   const handlePin = (index: number, raw: string) => {
@@ -417,7 +451,7 @@ export default function LoginCard() {
                   className="flex flex-col gap-3.5"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    submit("Email and password");
+                    void signIn(email, password, "Email and password");
                   }}
                 >
                   <div className="relative">
@@ -466,6 +500,11 @@ export default function LoginCard() {
               ) : null}
             </AnimatePresence>
           </div>
+
+          <p className="mt-4 rounded-xl border border-white/10 bg-ocean-950/50 px-3.5 py-2.5 font-mono text-[10.5px] leading-relaxed text-pearl-200/60">
+            Demo accounts — admin@is-system.demo / admin123 ·
+            supervisor@is-system.demo / super123 · peopleops@is-system.demo / ops123
+          </p>
 
           <p className="mt-6 border-t border-white/8 pt-4 text-[12px] leading-relaxed text-pearl-200/55">
             New community hire?{" "}
