@@ -132,11 +132,16 @@ export const memoryUsers = (globalForAuth.__isSystemUsers ??= new Map(
 
 let usersSeeded = false;
 let dbUsersAvailable: boolean | null = null;
+let dbUsersCheckedAt = 0;
 
 /** True when accounts are stored in Postgres (table exists and reachable). */
 export async function usersInDb(): Promise<boolean> {
   if (!isDbEnabled) return false;
-  if (dbUsersAvailable !== null) return dbUsersAvailable;
+  if (dbUsersAvailable === true) return true;
+  // Re-probe every 30 s while unreachable so a flaky network or a freshly
+  // created table doesn't pin the app to memory mode until restart.
+  if (dbUsersAvailable === false && Date.now() - dbUsersCheckedAt < 30_000) return false;
+  dbUsersCheckedAt = Date.now();
   try {
     await rest("users", { query: "select=id&limit=1" });
     dbUsersAvailable = true;
@@ -149,9 +154,14 @@ export async function usersInDb(): Promise<boolean> {
 /** All accounts (active and inactive). Seeds the built-ins on first use. */
 export async function loadAccounts(): Promise<Account[]> {
   if (!(await usersInDb())) return [...memoryUsers.values()];
-  const rows = await rest<UserRow[]>("users", {
-    query: "select=id,email,name,role,title,salt,hash,active,created_at,employee_id&order=created_at.desc",
-  });
+  let rows: UserRow[];
+  try {
+    rows = await rest<UserRow[]>("users", {
+      query: "select=id,email,name,role,title,salt,hash,active,created_at,employee_id&order=created_at.desc",
+    });
+  } catch {
+    return [...memoryUsers.values()];
+  }
   if (rows.length === 0 && !usersSeeded) {
     usersSeeded = true;
     await rest("users", {
@@ -175,17 +185,26 @@ export async function loadAccounts(): Promise<Account[]> {
 async function findAccount(email: string): Promise<Account | null> {
   const clean = email.trim().toLowerCase();
   if (!(await usersInDb())) return memoryUsers.get(clean) ?? null;
-  const rows = await rest<UserRow[]>("users", {
-    query: `email=eq.${encodeURIComponent(clean)}&select=id,email,name,role,title,salt,hash,active,created_at,employee_id&limit=1`,
-  });
+  let rows: UserRow[];
+  try {
+    rows = await rest<UserRow[]>("users", {
+      query: `email=eq.${encodeURIComponent(clean)}&select=id,email,name,role,title,salt,hash,active,created_at,employee_id&limit=1`,
+    });
+  } catch {
+    return memoryUsers.get(clean) ?? null;
+  }
   if (rows.length === 0) {
     // Make sure the seed accounts exist on a fresh database.
     if (!usersSeeded) {
       await loadAccounts();
-      const again = await rest<UserRow[]>("users", {
-        query: `email=eq.${encodeURIComponent(clean)}&select=id,email,name,role,title,salt,hash,active,created_at,employee_id&limit=1`,
-      });
-      return again[0] ? rowToAccount(again[0]) : null;
+      try {
+        const again = await rest<UserRow[]>("users", {
+          query: `email=eq.${encodeURIComponent(clean)}&select=id,email,name,role,title,salt,hash,active,created_at,employee_id&limit=1`,
+        });
+        return again[0] ? rowToAccount(again[0]) : null;
+      } catch {
+        return memoryUsers.get(clean) ?? null;
+      }
     }
     return null;
   }

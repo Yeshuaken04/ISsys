@@ -43,18 +43,44 @@ export async function rest<T = unknown>(
   if (!supabaseUrl || !supabaseKey) {
     throw new DbError("Supabase is not configured", 0, "");
   }
-  const res = await fetch(`${supabaseUrl}/rest/v1/${table}?${query}`, {
-    method,
-    headers: {
-      apikey: supabaseKey,
-      Authorization: `Bearer ${supabaseKey}`,
-      "Content-Type": "application/json",
-      ...(prefer ? { Prefer: prefer } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-  });
-  const text = await res.text();
+  const url = `${supabaseUrl}/rest/v1/${table}?${query}`;
+  // The route to supabase.co can be flaky on some networks (intermittent
+  // connect timeouts). Retry transient network failures and 5xx a few times
+  // before giving up — a single dropped packet shouldn't 500 a request.
+  let res: Response | null = null;
+  let text = "";
+  let lastNetErr: unknown = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      res = await fetch(url, {
+        method,
+        headers: {
+          apikey: supabaseKey,
+          Authorization: `Bearer ${supabaseKey}`,
+          "Content-Type": "application/json",
+          ...(prefer ? { Prefer: prefer } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store",
+      });
+      lastNetErr = null;
+      if (res.ok || res.status < 500) break;
+      // 5xx — retry after reading/draining the body
+      text = await res.text();
+    } catch (e) {
+      lastNetErr = e;
+      res = null;
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+  }
+  if (!res) {
+    throw new DbError(
+      `Supabase ${method} ${table} unreachable: ${lastNetErr instanceof Error ? lastNetErr.message : "network error"}`,
+      0,
+      "",
+    );
+  }
+  if (text === "") text = await res.text();
   if (!res.ok) {
     throw new DbError(
       `Supabase ${method} ${table} failed: ${res.status}`,
