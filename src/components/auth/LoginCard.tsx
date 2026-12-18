@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowLeft,
   ArrowRight,
   BadgeCheck,
   CreditCard,
@@ -155,14 +154,6 @@ export default function LoginCard() {
       <div className="relative mx-auto grid w-full max-w-6xl gap-10 px-5 py-10 sm:px-8 lg:min-h-screen lg:grid-cols-[1.05fr_1fr] lg:items-center lg:py-16">
         {/* Left: brand + flipping ID card */}
         <div className="flex flex-col gap-8">
-          <Link
-            href="/"
-            className="inline-flex w-fit items-center gap-2 text-[12.5px] font-semibold text-pearl-200/70 transition-colors hover:text-seafoam-200"
-          >
-            <ArrowLeft className="size-3.5" aria-hidden />
-            Back to the shoreline
-          </Link>
-
           <div>
             <span className="glass inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-seafoam-200">
               <Waves className="size-3.5" aria-hidden />

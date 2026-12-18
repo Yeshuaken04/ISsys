@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import OnboardingWizard from "@/components/onboarding/OnboardingWizard";
 import { getOverview } from "@/lib/data";
 
@@ -35,14 +33,6 @@ export default async function OnboardingPage() {
       />
 
       <div className="relative mx-auto w-full max-w-3xl">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-pearl-200/70 transition-colors hover:text-seafoam-200"
-        >
-          <ArrowLeft className="size-3.5" aria-hidden />
-          Back to the shoreline
-        </Link>
-
         <div className="mt-6 flex flex-col gap-2">
           <p className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-seafoam-300/80">
             Community hiring

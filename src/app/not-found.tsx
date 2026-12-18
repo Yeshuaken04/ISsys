@@ -19,17 +19,17 @@ export default function NotFound() {
           This route drifted past the headland.
         </h1>
         <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[var(--fg-muted)]">
-          We could not find that page inside AVEN · Baybayin Cove Resort. Head back to the cove shoreline or open your operations dashboard.
+          We could not find that page in IS SYSTEM (CREMS). Sign in or open your operations dashboard.
         </p>
         <div className="my-6">
           <TideDivider stroke="#1F7A8C" opacity={0.35} />
         </div>
         <div className="flex flex-wrap justify-center gap-3">
           <Link
-            href="/"
+            href="/login"
             className="inline-flex h-11 items-center rounded-full bg-[#0B2A3A] px-5 text-[13px] font-semibold text-[#F8F5EE]"
           >
-            Return to Shoreline
+            Sign In
           </Link>
           <Link
             href="/app/dashboard"
