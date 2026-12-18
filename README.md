@@ -1,94 +1,92 @@
-# IS SYSTEM — Coastal Resort Employee Management & Monitoring System
+# IS SYSTEM — CREMS employee management + staff gate pass
 
-**Product:** IS SYSTEM · **Pilot client:** AVEN — Baybayin Cove Resort (`Sitio Dalampasigan, Brgy. Look`)
-**Art Direction:** *The Tide Line* (editorial, salt-weathered, sun-bleached)
+**Pilot client:** AVEN Baybayin Cove Resort (fictional), Sitio Dalampasigan, Brgy. Look
 
-Merged build combining the attendance-system logic of `crems-attendance-website-development`
-(fairness engine, domain rules, unit tests) with the richer coastal landing page and
-workspace UI of `coastal-resort-management-landing-page` (AVEN branding, 3D zone map,
-full app workspaces). Rebranded to **IS SYSTEM**; AVEN remains the fictional pilot resort.
+IS SYSTEM is the Coastal Resort Employee Management and Monitoring System (CREMS)
+from Chapter 6, combined with the gate-pass and barrier features of the PUP Bataan
+capstone (`D:\CAPSTONE TANGINA`, used as a reference only — not modified).
 
-## Run it — zero config, demo mode
+## What the system does (Table 6.1 + gate)
+
+| Requirement | Screen | What you can do |
+| --- | --- | --- |
+| Employee information management | **Employees** | Add, edit, suspend and search employees; assign RFID cards and PINs; bulk CSV import |
+| Employee record accessibility | **Employees → 201 file** | Open one employee's record, attendance and evaluations |
+| Attendance monitoring | **Attendance** | Live attendance list and history; gate scans clock people in and out automatically; supervisors can record a clock-in/out by hand; correction requests |
+| Employee scheduling | **Schedules** | Add shifts, drag shifts between zones, approve, remove; overlap and rest-gap conflicts are flagged; fair-shift optimizer |
+| Work assignment management | **Work assignments** | Assign tasks to employees by zone, priority and due time; move them To do → In progress → Done |
+| Performance evaluation | **Performance** | Record and review evaluations (rating, punctuality, teamwork, guest care) |
+| Workforce monitoring | **Dashboard** | Gate counts, on-duty, late and absent, attendance trend, fairness, zone coverage |
+| Gate pass (capstone) | **Gate console** | USB scanner on every page, camera scanning, auto entry/exit, two barriers, manual open / hold open with a required reason |
+| Gate records (capstone) | **Access logs** | Separate All / Entry / Exit views, search by name, code or plate, filters, CSV export, delete (admin) |
+| Vehicles (capstone) | **Vehicle passes** | Issue, revoke, reactivate and delete plate passes; plates open the barrier for their owner |
+| Printing (capstone `/barcode`) | **ID cards & stickers** | Print CR80 ID cards (8 per A4), vehicle stickers and single barcodes (real Code 128) |
+| Reports (capstone) | **Reports** | Gate traffic today / 7 / 30 days, peak hour, passes per hour, CSV and print; attendance and workload CSV/PDF |
+| Security (capstone) | **User accounts, Audit log, System monitor, Settings** | Roles, activation, password resets, full audit trail, health checks, scanner policy |
+
+Left out on purpose (Chapter 6.4 limitations): employee self-service portal, payroll,
+GPS location tracking, notifications/broadcasts, recruitment and marketing pages.
+
+## Roles
+
+| Role | Same as capstone | Can do |
+| --- | --- | --- |
+| Administrator | Super Admin | Everything, incl. user accounts, audit log, scanner policy, deleting logs |
+| Supervisor | Admin | Employees, attendance, schedules, assignments, evaluations, vehicles, gate, reports |
+| Gate guard | Guard | Gate console, manual barrier override, access logs, vehicle lookup |
+| Staff | — | Read-only schedules and attendance |
+
+Every API route checks the role on the server (`src/lib/guard.ts`, `src/lib/rbac.ts`).
+Public sign-up is off: administrators create accounts in **User accounts**.
+
+## Run it
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+npm run dev            # http://localhost:3000
 ```
 
-No database, no env vars, no seed step. The app runs on a deterministic in-memory
-demo store (`src/lib/data.ts`) seeded from `src/lib/seed-data.ts` — 40 fictional
-employees, 6 zones, 30 days of attendance, shifts, tasks, evaluations, applicants,
-broadcasts. All data is sample data.
+With no database configured it runs on sample data in memory, and the sign-in page
+lists demo accounts:
 
-| Script | Purpose |
+- `admin@is-system.demo` / `admin123`
+- `supervisor@is-system.demo` / `super123`
+- `guard@is-system.demo` / `guard123`
+
+## Environment variables (`.env.local`, and in Netlify)
+
+| Variable | Needed for |
 | --- | --- |
-| `npm run dev` | Dev server |
-| `npm run build` / `npm start` | Production build |
-| `npm run typecheck` | `tsc --noEmit` (strict) |
-| `npm run lint` | ESLint |
-| `npm test` | Vitest — attendance rules, conflict detection, fairness index, swap suggestions, scanner pipeline (`src/lib/logic.test.ts`, `src/lib/scanner.test.ts`) |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Keep data in Supabase instead of memory |
+| `SESSION_SECRET` | Signs login cookies. Use a long random value in production (`openssl rand -hex 32`) |
+| `GATE_API_SECRET` | Lets a gate controller / Raspberry Pi call the API with `Authorization: Bearer …` (16+ characters) |
 
-**Session auth:** `/app/*` requires a signed-in session (`src/lib/auth.ts`,
-httpOnly cookie, 12 h expiry, salted SHA-256 demo accounts). Demo logins are
-listed on `/login`: `admin@is-system.demo / admin123`,
-`supervisor@is-system.demo / super123`, `peopleops@is-system.demo / ops123`.
-Worker badge/PIN flows at `/m` stay session-free.
+### Database setup (Supabase → SQL Editor)
 
-**Reset demo data:** `POST /api/reset` restores the deterministic seed (mutations
-live in-memory for the server process lifetime).
+Run, in order:
 
-## Data layer
+1. `supabase/migrations/20251218000000_init.sql`
+2. `supabase/migrations/20261218120000_gate_parity.sql` (RFID column, gate actions, scanner policy)
 
-`src/lib/data.ts` is the single adapter surface (`getOverview`, `recordPunch`,
-`updateShiftStatus`, `approveAllPending`, `optimizeShifts`, `createBroadcast`,
-`createWorker`, `updateCorrectionStatus`, `createCorrection`, `updateTaskStatus`,
-`updateApplicantStage`, `createEvaluation`, `importWorkers`,
-`submitRegistration`, `reviewRegistration`, `resetDemoData`). Every page and API
-route consumes it, so a Postgres/Supabase adapter can replace the in-memory store
-behind the same signatures later. `src/db/schema.ts` + `drizzle.config.json` are
-kept for that future live mode but are **not required** to run.
+Only rows that changed are written after each action, one write at a time, so
+simultaneous scans can't overwrite each other.
 
-Pure domain logic lives in `src/lib/domain.ts` (PH time helpers, shift defs,
-`RULES`: 10-min grace, absent after 60 min, OT after 30 min past end, 10 h min
-rest, 48 h weekly cap, 150 m geofence) and `src/lib/fairness.ts`
-(`computeFairness` 50/20/20/10 weights, `checkConflicts`, `suggestSwaps` with
-simulated team-index deltas). `src/lib/scanner.ts` ports the PUP Bataan capstone
-scanner pipeline — `normalizeScan`, `validateBarcode`, `DedupeCache` (3 s
-cooldown), `KeystrokeBurstDetector` (HID-vs-human ~35 ms inter-key),
-`parseQrCredential` (`IS:`/`CREMS:`/`RFID:` payloads → `AV-####` codes) and
-`AUTO_TOGGLE_MIN_MS` (10 s anti double-scan) — all enforced inside
-`recordPunch` and unit-tested.
+## Gate hardware API
 
-## Routes
+- `POST /api/gate/scan` — `{ credential, gateCode?: "GATE-01"|"GATE-02", direction?: "auto"|"entry"|"exit" }`
+  → `{ action: "OPEN" | "KEEP_CLOSED", reason, message, worker, vehicle }`
+- `GET /api/gate/commands?gate=GATE-01&after=<id>` — manual open/hold/close commands
+  to execute; also counts as the controller's heartbeat in System monitor.
 
-- **Public:** `/` · `/about-impact` · `/pricing` · `/faq` · `/contact`
-- **Auth:** `/login` · `/signup` (→ `/onboarding`) · `/forgot-password` · `/onboarding`
-- **Worker:** `/worker` · `/m` (mobile app, device frame on desktop, PWA manifest)
-- **App:** `/app/dashboard · attendance · schedule · shifts · assignments · employees (+/[id]) · directory · performance · monitoring · map · planning · recruitment · reports · inbox · assistant · billing · settings · portal · admin · hospitality · supervisor`
-- **API:** `/api/overview` `/api/attendance` `/api/shifts` `/api/corrections` `/api/tasks` `/api/applicants` `/api/evaluations` `/api/broadcasts` `/api/workers` (+`/import` bulk onboarding) `/api/tips` `/api/swaps` (create/decide/copy-week) `/api/auth/*` `/api/registrations` `/api/privacy` `/api/health` `/api/reset`
-- **System:** custom 404, `error.tsx`, `/offline`-style empty states
+Both accept the device secret header; the browser uses the signed-in session.
 
-## Business rules
+## Checks
 
-10-min grace · late after grace · absent if no clock-in 60 min after start · OT
-starts 30 min after scheduled end and needs approval · 60-min meal + two 15-min
-breaks · 150 m geofence (simulated) · 3 s per-worker scan dedupe + 10 s
-anti-double-toggle on punches · QR/barcode/RFID credential payloads. Fairness
-Index = 100 − normalized std. dev.
-of the weighted load; swap suggestions are simulated against the real roster.
-
-## How IS SYSTEM supports community and livelihood development
-
-- **Fair shifts** — the Fairness Index makes weekend, holiday and night burdens
-  visible and suggests concrete swaps, so no one quietly carries the worst hours.
-- **Stable income** — attendance rules, correction requests and staffing forecasts
-  mean fewer missed shifts and more predictable weekly pay; the portal shows hours
-  in payslip style.
-- **Local hiring** — worker records carry barangay/residency tags; planning and
-  recruitment surface local-hire percentage and wages flowing to resident households.
-- **Faster records** — contracts, certifications (with expiry warnings) and
-  attendance are one click away instead of in a notebook.
-- **Better service** — peak-season forecasts keep Hapunan Rush and the beach
-  properly staffed, which brings guests back and keeps tourism income in the community.
+```bash
+npm run typecheck
+npm run lint
+npm test         # attendance rules, fairness, scanner pipeline, roles, settings
+npm run build
+```
 
 *Academic project. All people and data are fictional sample data.*

@@ -1,43 +1,24 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Fraunces, Instrument_Sans, JetBrains_Mono } from "next/font/google";
+import "@fontsource-variable/public-sans/wght.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
 import AppProviders from "@/components/providers/AppProviders";
 import "./globals.css";
 
-const fraunces = Fraunces({
-  subsets: ["latin"],
-  variable: "--font-fraunces",
-  display: "swap",
-  axes: ["SOFT", "WONK", "opsz"],
-  style: ["normal", "italic"],
-});
-
-const instrument = Instrument_Sans({
-  subsets: ["latin"],
-  variable: "--font-instrument",
-  display: "swap",
-  weight: ["400", "500", "600", "700"],
-});
-
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-  display: "swap",
-  weight: ["400", "500", "700"],
-});
-
 export const metadata: Metadata = {
   title: {
-    default: "IS SYSTEM (CREMS) — Coastal Resort Employee Management & Monitoring",
+    default: "IS SYSTEM — Resort staff gate pass & workforce console",
     template: "%s · IS SYSTEM",
   },
   description:
-    "Coastal Resort Employee Management and Monitoring System (CREMS) — fair shift scheduling, geofenced attendance, real-time workforce monitoring, and evidence-based staffing for coastal resort communities. Deployed at AVEN Baybayin Cove, Sitio Dalampasigan, Brgy. Look.",
+    "IS SYSTEM runs the staff gate, vehicle passes, attendance and shift scheduling for AVEN Baybayin Cove Resort, Sitio Dalampasigan, Brgy. Look.",
   applicationName: "IS SYSTEM",
   openGraph: {
-    title: "IS SYSTEM (CREMS) — Fair work along the tide line",
+    title: "IS SYSTEM — Resort staff gate pass & workforce console",
     description:
-      "Employee scheduling, attendance, and workforce monitoring for coastal resorts — deployed at Baybayin Cove Resort and its barangay workforce.",
+      "Gate access, vehicle passes, attendance and fair shift scheduling for coastal resort staff.",
     type: "website",
     images: [{ url: "/images/aven-resort-aerial.png", width: 1200, height: 675 }],
   },
@@ -48,18 +29,16 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   viewportFit: "cover",
-  themeColor: "#EFE3CC",
+  themeColor: "#F3F5F7",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${fraunces.variable} ${instrument.variable} ${mono.variable} film-grain bg-[var(--bg)] text-[var(--fg)] antialiased`}
-      >
+      <body className="bg-[var(--bg)] text-[var(--fg)] antialiased">
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[999] focus:rounded-[2px] focus:bg-[#0B2A3A] focus:px-5 focus:py-3 focus:font-mono focus:text-xs focus:uppercase focus:tracking-widest focus:text-[#F8F5EE]"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[999] focus:rounded-md focus:bg-[#14212B] focus:px-5 focus:py-3 focus:text-sm focus:font-semibold focus:text-white"
         >
           Skip to content
         </a>

@@ -144,13 +144,25 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
         ),
       );
       const moved = cardsRef.current.find((c) => c.id === id);
-      toast.push({
-        title: "Shift reassigned",
-        description: `${moved?.workerName ?? "Worker"} → ${
-          zoneBySlug.get(zoneSlug)?.name ?? zoneSlug
-        }. Publish the roster to commit.`,
-        tone: "info",
-      });
+      // Save the move right away (it used to be screen-only).
+      void fetch("/api/shifts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, zoneSlug }),
+      })
+        .then((r) => r.json())
+        .then((j: { ok: boolean; message: string }) => {
+          toast.push({
+            title: j.ok ? "Shift moved" : "Move not saved",
+            description: j.ok
+              ? `${moved?.workerName ?? "Worker"} → ${zoneBySlug.get(zoneSlug)?.name ?? zoneSlug}. ${j.message}`
+              : j.message,
+            tone: j.ok ? "info" : "warning",
+          });
+        })
+        .catch(() =>
+          toast.push({ title: "Move not saved", description: "Can't reach the server.", tone: "warning" }),
+        );
     },
     [toast, zoneBySlug],
   );
@@ -269,7 +281,7 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#1F7A8C]">
+          <p className="text-[12px] text-[#0A5C8A] font-medium">
             Visual shift builder
           </p>
           <h2 className="mt-1.5 font-display text-[clamp(1.6rem,3.2vw,2.1rem)] font-bold leading-tight tracking-[-0.03em] text-[var(--fg-heading)]">
@@ -285,7 +297,7 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
           <button
             type="button"
             onClick={() => void refresh()}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/12 px-3.5 text-[12.5px] font-semibold text-pearl-100 transition-colors hover:border-seafoam-400/50"
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--hairline-strong)] px-3.5 text-[12.5px] font-semibold text-[var(--fg)] transition-colors hover:border-[#0A5C8A]"
           >
             <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
             Sync
@@ -294,9 +306,9 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
             type="button"
             onClick={() => void patchShift({ action: "approve_all" }, "approve-all")}
             disabled={busy !== null || pending === 0}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/12 px-3.5 text-[12.5px] font-semibold text-pearl-100 transition-colors hover:border-seafoam-400/50 disabled:opacity-45"
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--hairline-strong)] px-3.5 text-[12.5px] font-semibold text-[var(--fg)] transition-colors hover:border-[#0A5C8A] disabled:opacity-45"
           >
-            <CheckCheck className="size-3.5 text-seafoam-300" aria-hidden />
+            <CheckCheck className="size-3.5 text-[#0A5C8A]" aria-hidden />
             Approve {pending} pending
           </button>
           <button
@@ -312,18 +324,18 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
       </div>
 
       {/* Fairness strip */}
-      <div className="glass flex flex-wrap items-center gap-4 rounded-3xl px-5 py-4">
+      <div className="surface-paper flex flex-wrap items-center gap-4 rounded-[10px] px-5 py-4">
         <div className="min-w-[180px] flex-1">
           <div className="flex items-baseline justify-between gap-3">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-pearl-200/45">
+            <span className="text-[11.5px] text-[var(--fg-muted)] font-medium">
               Fairness index
             </span>
-            <span className="font-display text-[17px] font-bold text-seafoam-200">
+            <span className="font-display text-[17px] font-bold text-[#0A5C8A]">
               {data.fairness.index}
-              <span className="ml-1 text-[11px] font-medium text-pearl-200/45">/100</span>
+              <span className="ml-1 text-[11px] font-medium text-[var(--fg-muted)]">/100</span>
             </span>
           </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/8">
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-muted)]">
             <motion.div
               initial={{ width: 0 }}
               animate={{ width: `${data.fairness.index}%` }}
@@ -333,13 +345,13 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="rounded-full border border-white/10 px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-pearl-200/60">
+          <span className="rounded-full border border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] text-[var(--fg-muted)] font-medium">
             spread σ {data.fairness.spread} h
           </span>
-          <span className="rounded-full border border-sand-400/30 bg-sand-400/8 px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-sand-100">
+          <span className="rounded-full border border-sand-400/30 bg-sand-400/8 px-3 py-1.5 text-[12px] text-[var(--fg-muted)] font-medium">
             {data.fairness.overtimeWorkers} overtime risk
           </span>
-          <span className="rounded-full border border-coral-400/30 bg-coral-400/8 px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-coral-100">
+          <span className="rounded-full border border-coral-400/30 bg-coral-400/8 px-3 py-1.5 text-[12px] text-[#7A5200] font-medium">
             {conflicts.size} conflicts detected
           </span>
         </div>
@@ -358,16 +370,16 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
               key={zone.slug}
               data-zone-column={zone.slug}
               aria-label={`${zone.name} shifts`}
-              className="glass flex min-h-[420px] flex-col rounded-3xl p-3"
+              className="surface-paper flex min-h-[420px] flex-col rounded-[10px] p-3"
             >
               <header className="flex items-center justify-between gap-2 px-1.5 pb-3">
                 <span className="flex items-center gap-2">
                   <span aria-hidden>{ZONE_KIND_ICON[zone.kind]}</span>
                   <span className="min-w-0">
-                    <span className="block truncate text-[12.5px] font-semibold text-pearl-50">
+                    <span className="block truncate text-[12.5px] font-semibold text-[var(--fg-heading)]">
                       {zone.name}
                     </span>
-                    <span className="block font-mono text-[10px] text-pearl-200/45">
+                    <span className="block font-mono text-[10px] text-[var(--fg-muted)]">
                       {zoneCards.length} cards · cap {zone.capacity}
                     </span>
                   </span>
@@ -392,18 +404,18 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
                         data-zone-slug={card.zoneSlug}
                         data-flip-id={`shift-${card.id}`}
                         className={cn(
-                          "relative select-none rounded-2xl border bg-ocean-800/70 p-3 backdrop-blur transition-colors duration-300",
+                          "relative select-none rounded-[8px] border bg-[var(--surface)] p-3  transition-colors duration-300",
                           conflict?.level === "error"
                             ? "border-coral-400/55 shadow-[0_0_0_1px_rgba(255,138,91,0.35)]"
                             : conflict?.level === "warn"
                               ? "border-sand-400/50"
-                              : "border-white/8 hover:border-seafoam-400/40",
+                              : "border-[var(--hairline-strong)] hover:border-[#0A5C8A]",
                           dragId === card.id && "border-seafoam-400",
                         )}
                       >
                         <div className="flex items-start gap-2.5">
                           <GripVertical
-                            className="mt-0.5 size-3.5 shrink-0 text-pearl-200/25"
+                            className="mt-0.5 size-3.5 shrink-0 text-[var(--fg-muted)]"
                             aria-hidden
                           />
                           <span
@@ -421,21 +433,21 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
                             }}
                             className="min-w-0 flex-1 text-left"
                           >
-                            <span className="block truncate text-[12.5px] font-semibold text-pearl-50">
+                            <span className="block truncate text-[12.5px] font-semibold text-[var(--fg-heading)]">
                               {card.workerName}
                             </span>
-                            <span className="block truncate font-mono text-[10px] text-pearl-200/50">
+                            <span className="block truncate font-mono text-[10px] text-[var(--fg-muted)]">
                               {card.workerCode} · {card.title}
                             </span>
                           </button>
                         </div>
 
                         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 rounded-md border border-white/10 px-1.5 py-0.5 font-mono text-[10px] text-pearl-100">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--hairline-strong)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--fg)]">
                             <Clock className="size-2.5" aria-hidden />
                             {card.startTime}–{card.endTime}
                           </span>
-                          <span className="rounded-md border border-white/10 px-1.5 py-0.5 font-mono text-[10px] text-pearl-200/60">
+                          <span className="rounded-md border border-[var(--hairline-strong)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--fg-muted)]">
                             {hours.toFixed(1)} h
                           </span>
                           <StatusPill className={cn(meta.tone, "text-[9.5px]")}>
@@ -448,8 +460,8 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
                             className={cn(
                               "mt-2.5 flex items-start gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] leading-snug",
                               conflict.level === "error"
-                                ? "border-coral-400/35 bg-coral-400/8 text-coral-100"
-                                : "border-sand-400/35 bg-sand-400/8 text-sand-100",
+                                ? "border-coral-400/35 bg-coral-400/8 text-[#7A5200]"
+                                : "border-sand-400/35 bg-sand-400/8 text-[var(--fg-muted)]",
                             )}
                           >
                             <AlertTriangle className="mt-px size-3 shrink-0" aria-hidden />
@@ -463,7 +475,7 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
               </ul>
 
               {zoneCards.length === 0 ? (
-                <p className="mt-auto rounded-2xl border border-dashed border-white/10 px-3 py-6 text-center font-mono text-[10.5px] uppercase tracking-[0.12em] text-pearl-200/35">
+                <p className="mt-auto rounded-[8px] border border-dashed border-[var(--hairline-strong)] px-3 py-6 text-center text-[12px] text-[var(--fg-muted)] font-medium">
                   Drop a shift here
                 </p>
               ) : null}
@@ -500,18 +512,26 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
                 type="button"
                 onClick={() => void approveShift(selected, "swap_requested")}
                 disabled={busy !== null}
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-white/12 px-4 text-[12.5px] font-semibold text-pearl-100 transition-colors hover:border-sand-400/60"
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--hairline-strong)] px-4 text-[12.5px] font-semibold text-[var(--fg)] transition-colors hover:border-[#0A5C8A]"
               >
                 <GitBranch className="size-3.5" aria-hidden />
                 Request swap
               </button>
               <button
                 type="button"
-                onClick={() => setSelected(null)}
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-white/12 px-4 text-[12.5px] font-semibold text-pearl-200/70"
+                onClick={async () => {
+                  if (!window.confirm(`Remove ${selected.workerName}'s ${selected.title} on ${selected.shiftDate}?`)) return;
+                  const res = await fetch(`/api/shifts?id=${selected.id}`, { method: "DELETE" });
+                  const j = (await res.json()) as { ok: boolean; message: string };
+                  toast.push({ title: j.ok ? "Shift removed" : "Not removed", description: j.message, tone: j.ok ? "success" : "warning" });
+                  setSelected(null);
+                  await refresh();
+                }}
+                disabled={busy !== null}
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-[#C8372D]/40 px-4 text-[12.5px] font-semibold text-[#9B2A22] hover:bg-[#C8372D]/8"
               >
                 <X className="size-3.5" aria-hidden />
-                Close
+                Remove shift
               </button>
             </div>
           ) : null
@@ -520,12 +540,12 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
         {selected ? (
           <div className="flex flex-col gap-4">
             {conflicts.get(selected.id) ? (
-              <p className="rounded-2xl border border-coral-400/35 bg-coral-400/8 p-4 text-[12.5px] leading-relaxed text-coral-100">
+              <p className="rounded-[8px] border border-coral-400/35 bg-coral-400/8 p-4 text-[12.5px] leading-relaxed text-[#7A5200]">
                 <AlertTriangle className="mb-1.5 size-4" aria-hidden />
                 {conflicts.get(selected.id)?.message}
               </p>
             ) : (
-              <p className="rounded-2xl border border-seafoam-400/30 bg-seafoam-500/6 p-4 text-[12.5px] leading-relaxed text-seafoam-100">
+              <p className="rounded-[8px] border border-seafoam-400/30 bg-seafoam-500/6 p-4 text-[12.5px] leading-relaxed text-[#0A5C8A]">
                 No conflict detected for this block. Rest gap and overlap checks
                 passed.
               </p>
@@ -546,17 +566,17 @@ export default function ShiftBuilderKanban({ initial }: { initial: OverviewPaylo
                 { label: "Worker", value: `${selected.workerName} (${selected.workerCode})` },
                 { label: "Zone", value: zoneBySlug.get(selected.zoneSlug)?.name ?? selected.zoneSlug },
               ].map((item) => (
-                <div key={item.label} className="rounded-2xl border border-white/8 bg-white/[0.02] p-3">
-                  <dt className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-pearl-200/40">
+                <div key={item.label} className="rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg)] p-3">
+                  <dt className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                     {item.label}
                   </dt>
-                  <dd className="mt-1 text-[12.5px] font-medium text-pearl-50">{item.value}</dd>
+                  <dd className="mt-1 text-[12.5px] font-medium text-[var(--fg-heading)]">{item.value}</dd>
                 </div>
               ))}
             </dl>
 
             {selected.note ? (
-              <p className="rounded-2xl border border-white/8 bg-white/[0.02] p-3.5 text-[12.5px] leading-relaxed text-pearl-200/70">
+              <p className="rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg)] p-3.5 text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
                 {selected.note}
               </p>
             ) : null}

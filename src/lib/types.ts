@@ -74,12 +74,14 @@ export interface Worker {
   weekendShifts: number;
   holidayShifts: number;
   nightShifts: number;
-  status: "active" | "on_leave" | "break";
+  status: "active" | "on_leave" | "break" | "suspended";
   tenureMonths: number;
   avatarHue: number;
   certifications: string[];
   certExpiry: string;
   joinedAt: string;
+  /** RFID card UID assigned to this worker's badge (capstone rfid_uid). */
+  rfidUid: string;
 }
 
 export interface AttendanceRecord {
@@ -337,7 +339,20 @@ export interface DataSubjectRequest {
 export interface AuditEntry {
   id: number;
   actor: string;
-  action: "view" | "create" | "edit" | "import" | "export" | "approve" | "reject" | "consent_withdraw" | "punch";
+  action:
+    | "view"
+    | "create"
+    | "edit"
+    | "delete"
+    | "import"
+    | "export"
+    | "approve"
+    | "reject"
+    | "consent_withdraw"
+    | "punch"
+    | "gate_override"
+    | "settings"
+    | "user_admin";
   entity: string;
   entityId: string;
   detail: string;

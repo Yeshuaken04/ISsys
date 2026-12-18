@@ -1,17 +1,8 @@
-import { getOverview } from "@/lib/data";
+import { isDbEnabled } from "@/db";
 
 export const dynamic = "force-dynamic";
 
+/** Public liveness probe — no data, no counts. */
 export async function GET() {
-  try {
-    const overview = await getOverview();
-    return Response.json({
-      ok: true,
-      mode: "demo",
-      workers: overview.workers.length,
-      generatedAt: overview.generatedAt,
-    });
-  } catch {
-    return Response.json({ ok: false }, { status: 500 });
-  }
+  return Response.json({ ok: true, mode: isDbEnabled ? "supabase" : "demo", time: new Date().toISOString() });
 }

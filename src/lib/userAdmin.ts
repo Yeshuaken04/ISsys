@@ -1,11 +1,19 @@
-import { createHash } from "node:crypto";
-import { isDbEnabled, rest } from "@/db";
-import { getSession, type AuthRole } from "@/lib/auth";
+import { rest } from "@/db";
+import {
+  destroySessionsFor,
+  hashPassword,
+  loadAccounts,
+  memoryUsers,
+  newSalt,
+  usersInDb,
+  type Account,
+} from "@/lib/auth";
+import { isRole, type AuthRole } from "@/lib/rbac";
 
 /**
- * Admin user management — operates on the Postgres `users` table via
- * PostgREST. Falls back to an empty list when Supabase is not configured
- * (local demo mode has no persistent accounts).
+ * Account administration (capstone "Users & Roles"). Works against the
+ * Postgres `users` table when Supabase is configured and against the
+ * in-memory account list in demo mode, so the page is usable either way.
  */
 
 export interface ManagedUser {
@@ -18,129 +26,158 @@ export interface ManagedUser {
   createdAt: string;
 }
 
-interface UserRow {
-  id: number;
-  email: string;
-  name: string;
-  role: string;
-  title: string;
-  salt: string;
-  hash: string;
-  active: boolean;
-  created_at: string;
-}
+type Result = { ok: boolean; message: string };
 
-const ASSIGNABLE_ROLES: AuthRole[] = ["admin", "supervisor", "staff"];
-
-export function isAdminRole(role: string | undefined): boolean {
-  return role === "admin";
-}
-
-export async function requireAdmin(): Promise<{ ok: true } | { ok: false }> {
-  const session = await getSession();
-  return session && isAdminRole(session.role) ? { ok: true } : { ok: false };
-}
-
-function toManaged(r: UserRow): ManagedUser {
+function toManaged(a: Account): ManagedUser {
   return {
-    id: r.id,
-    email: r.email,
-    name: r.name,
-    role: r.role as AuthRole,
-    title: r.title,
-    active: r.active,
-    createdAt: r.created_at,
+    id: a.id,
+    email: a.email,
+    name: a.name,
+    role: a.role,
+    title: a.title,
+    active: a.active,
+    createdAt: a.createdAt,
   };
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export async function listManagedUsers(): Promise<ManagedUser[]> {
-  if (!isDbEnabled) return [];
-  try {
-    const rows = await rest<UserRow[]>("users", {
-      query: "select=id,email,name,role,title,active,created_at&order=created_at.desc",
-    });
-    return rows.map(toManaged);
-  } catch {
-    return [];
-  }
-}
-
-function makeSalt(email: string): string {
-  return createHash("sha256").update(`salt:${email}`).digest("hex").slice(0, 16);
-}
-
-function hashPassword(salt: string, password: string): string {
-  return createHash("sha256").update(`${salt}:${password}`).digest("hex");
+  const accounts = await loadAccounts();
+  return accounts
+    .map(toManaged)
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
 }
 
 export async function adminCreateUser(input: {
   email: string;
   name: string;
-  role: AuthRole;
+  role: string;
   title: string;
   password: string;
-}): Promise<{ ok: boolean; message: string }> {
-  if (!isDbEnabled) return { ok: false, message: "User management requires the database." };
+}): Promise<Result> {
   const email = input.email.trim().toLowerCase();
-  if (!ASSIGNABLE_ROLES.includes(input.role)) return { ok: false, message: "Invalid role." };
-  if (input.password.length < 8) return { ok: false, message: "Password must be at least 8 characters." };
-
-  const salt = makeSalt(email);
-  try {
-    await rest("users", {
-      method: "POST",
-      prefer: "return=minimal",
-      body: {
-        email,
-        name: input.name.trim(),
-        role: input.role,
-        title: input.title.trim() || "Resort Staff",
-        salt,
-        hash: hashPassword(salt, input.password),
-        active: true,
-      },
-    });
-    return { ok: true, message: `Account created for ${email}.` };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    return { ok: false, message: /duplicate|unique/i.test(msg) ? "Email already registered." : "Could not create user." };
+  const name = input.name.trim().replace(/\s+/g, " ");
+  if (name.length < 2) return { ok: false, message: "Enter the person's full name." };
+  if (!EMAIL_RE.test(email)) return { ok: false, message: "Enter a valid email address." };
+  if (!isRole(input.role)) return { ok: false, message: "Choose a role." };
+  if (input.password.length < 8) {
+    return { ok: false, message: "Use a password with at least 8 characters." };
   }
+
+  const accounts = await loadAccounts();
+  if (accounts.some((a) => a.email === email)) {
+    return { ok: false, message: `${email} already has an account.` };
+  }
+
+  const salt = newSalt();
+  const record = {
+    email,
+    name,
+    role: input.role,
+    title: input.title.trim() || "Resort Staff",
+    salt,
+    hash: hashPassword(salt, input.password),
+    active: true,
+  };
+
+  if (await usersInDb()) {
+    await rest("users", { method: "POST", prefer: "return=minimal", body: record });
+  } else {
+    const id = Math.max(0, ...accounts.map((a) => a.id)) + 1;
+    memoryUsers.set(email, { ...record, id, createdAt: new Date().toISOString() });
+  }
+  return { ok: true, message: `Account created for ${email}.` };
 }
 
 export async function adminUpdateUser(
   id: number,
-  patch: { role?: AuthRole; active?: boolean; title?: string; password?: string },
-): Promise<{ ok: boolean; message: string }> {
-  if (!isDbEnabled) return { ok: false, message: "User management requires the database." };
-  if (patch.role && !ASSIGNABLE_ROLES.includes(patch.role)) {
-    return { ok: false, message: "Invalid role." };
+  patch: { role?: string; active?: boolean; title?: string; name?: string; password?: string },
+  actorEmail: string,
+): Promise<Result> {
+  const accounts = await loadAccounts();
+  const target = accounts.find((a) => a.id === id);
+  if (!target) return { ok: false, message: "That account no longer exists." };
+
+  if (patch.role !== undefined && !isRole(patch.role)) {
+    return { ok: false, message: "Choose a valid role." };
+  }
+  const isSelf = target.email === actorEmail;
+  if (isSelf && patch.active === false) {
+    return { ok: false, message: "You can't deactivate your own account." };
+  }
+  if (isSelf && patch.role && patch.role !== "admin" && target.role === "admin") {
+    return { ok: false, message: "You can't remove your own administrator role." };
+  }
+
+  // Never leave the system without an active administrator.
+  const losingAdmin =
+    target.role === "admin" &&
+    target.active &&
+    (patch.active === false || (patch.role !== undefined && patch.role !== "admin"));
+  if (losingAdmin) {
+    const otherAdmins = accounts.filter((a) => a.role === "admin" && a.active && a.id !== id);
+    if (otherAdmins.length === 0) {
+      return { ok: false, message: "Keep at least one active administrator." };
+    }
   }
 
   const body: Record<string, unknown> = {};
   if (patch.role) body.role = patch.role;
   if (patch.active !== undefined) body.active = patch.active;
-  if (patch.title) body.title = patch.title.trim();
+  if (patch.title !== undefined && patch.title.trim()) body.title = patch.title.trim();
+  if (patch.name !== undefined && patch.name.trim().length >= 2) body.name = patch.name.trim();
   if (patch.password) {
-    if (patch.password.length < 8) return { ok: false, message: "Password must be at least 8 characters." };
-    // Password reset needs the existing salt — fetch then update hash.
-    const rows = await rest<UserRow[]>("users", {
-      query: `id=eq.${id}&select=salt&limit=1`,
-    });
-    const salt = rows[0]?.salt ?? makeSalt(`user-${id}`);
+    if (patch.password.length < 8) {
+      return { ok: false, message: "Use a password with at least 8 characters." };
+    }
+    const salt = newSalt();
     body.salt = salt;
     body.hash = hashPassword(salt, patch.password);
   }
-  if (Object.keys(body).length === 0) return { ok: false, message: "Nothing to update." };
+  if (Object.keys(body).length === 0) return { ok: false, message: "Nothing to change." };
 
-  try {
+  if (await usersInDb()) {
     await rest("users", {
       method: "PATCH",
       query: `id=eq.${id}`,
       prefer: "return=minimal",
       body,
     });
-    return { ok: true, message: "User updated." };
-  } catch {
-    return { ok: false, message: "Could not update user." };
+  } else {
+    memoryUsers.set(target.email, { ...target, ...(body as Partial<Account>) });
   }
+
+  // Sign the person out everywhere when access changes.
+  if (body.active === false || body.role || body.hash) {
+    if (!isSelf) await destroySessionsFor(target.email);
+  }
+
+  const what =
+    patch.active === false
+      ? "deactivated"
+      : patch.active === true
+        ? "activated"
+        : body.hash
+          ? "password reset"
+          : "updated";
+  return { ok: true, message: `${target.name}: ${what}.` };
+}
+
+export async function adminDeleteUser(id: number, actorEmail: string): Promise<Result> {
+  const accounts = await loadAccounts();
+  const target = accounts.find((a) => a.id === id);
+  if (!target) return { ok: false, message: "That account no longer exists." };
+  if (target.email === actorEmail) return { ok: false, message: "You can't delete your own account." };
+  if (target.role === "admin" && target.active) {
+    const others = accounts.filter((a) => a.role === "admin" && a.active && a.id !== id);
+    if (others.length === 0) return { ok: false, message: "Keep at least one active administrator." };
+  }
+  if (await usersInDb()) {
+    await rest("users", { method: "DELETE", query: `id=eq.${id}`, prefer: "return=minimal" });
+  } else {
+    memoryUsers.delete(target.email);
+  }
+  await destroySessionsFor(target.email);
+  return { ok: true, message: `${target.name}'s account was deleted.` };
 }

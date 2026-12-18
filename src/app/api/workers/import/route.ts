@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { importWorkers, type WorkerImportRow } from "@/lib/data";
 
+import { requirePermission } from "@/lib/guard";
+
 export const dynamic = "force-dynamic";
 
 /**
@@ -8,6 +10,8 @@ export const dynamic = "force-dynamic";
  * returns per-row validation errors alongside the committed batch.
  */
 export async function POST(request: Request) {
+  const guard = await requirePermission("workers.manage");
+  if (!guard.ok) return guard.response;
   let body: unknown;
   try {
     body = await request.json();

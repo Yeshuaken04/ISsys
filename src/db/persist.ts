@@ -1,20 +1,22 @@
 import { DbError, isDbEnabled, rest } from "./index";
 import { DedupeCache } from "@/lib/scanner";
 import type { Store } from "@/lib/data";
+import { DEFAULT_SYSTEM_SETTINGS } from "@/lib/settings";
 
 /**
- * Supabase (PostgREST) persistence for the IS SYSTEM demo store.
+ * Supabase (PostgREST) persistence for the IS SYSTEM store.
  *
- * The runtime keeps the same in-memory `Store` shape that `data.ts` has
- * always used — every business rule stays identical. When SUPABASE_URL and
- * SUPABASE_SECRET_KEY are set, the store is hydrated from Postgres over the
- * REST API on cold start and the full store is written back after each
- * mutation. Without them every function here is a no-op and the app runs in
- * pure in-memory demo mode.
+ * The runtime keeps one in-memory `Store`; every business rule runs against
+ * it. When SUPABASE_URL / SUPABASE_SECRET_KEY are set the store is hydrated
+ * from Postgres on cold start and **only the rows that changed** are written
+ * back after each mutation (upsert by id + delete of removed ids).
  *
- * PostgREST has no multi-statement transactions, so persistStore does
- * delete-all + chunked re-insert per table sequentially. Tables have no
- * foreign keys, so order does not matter for integrity.
+ * Writes are serialised through a single queue so two scans that land at
+ * the same moment can never interleave their writes, and a failed write is
+ * retried on the next mutation because the snapshot is only advanced after
+ * the database confirms it.
+ *
+ * Without Supabase every function here is a no-op (pure demo mode).
  */
 
 function toIso(v: unknown): string {
@@ -25,40 +27,6 @@ function toIso(v: unknown): string {
 
 function toIsoOrNull(v: unknown): string | null {
   return v == null ? null : toIso(v);
-}
-
-const CHUNK = 400;
-
-async function insertChunked(
-  table: string,
-  rows: Record<string, unknown>[],
-): Promise<void> {
-  for (let i = 0; i < rows.length; i += CHUNK) {
-    const slice = rows.slice(i, i + CHUNK);
-    if (slice.length === 0) continue;
-    try {
-      await rest(table, {
-        method: "POST",
-        prefer: "return=minimal",
-        body: slice,
-      });
-    } catch (err) {
-      if (isMissingTable(err)) {
-        console.warn(`[db] table "${table}" missing — skipping insert (run migrations)`);
-        return;
-      }
-      throw err;
-    }
-  }
-}
-
-async function deleteAll(table: string): Promise<void> {
-  // PostgREST DELETE with a match-all filter removes every row.
-  await rest(table, {
-    method: "DELETE",
-    query: "id=not.is.null",
-    prefer: "return=minimal",
-  });
 }
 
 /**
@@ -93,10 +61,12 @@ export async function loadStore(): Promise<Store | null> {
     "audit_log",
     "vehicles",
     "access_logs",
+    "gate_actions",
+    "system_settings",
   ] as const;
 
   const results = await Promise.all(
-    tables.map((t) => rest<Row[]>(t).catch(() => [] as Row[])),
+    tables.map((t) => fetchAll(t).catch(() => [] as Row[])),
   );
   const [
     workerRows,
@@ -115,6 +85,8 @@ export async function loadStore(): Promise<Store | null> {
     auditRows,
     vehicleRows,
     accessLogRows,
+    gateActionRows,
+    settingsRows,
   ] = results;
 
   if (workerRows.length === 0) return null;
@@ -122,7 +94,7 @@ export async function loadStore(): Promise<Store | null> {
   const maxId = (rows: Row[]) =>
     rows.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
 
-  return {
+  const loaded: Store = {
     workers: workerRows.map((w) => ({
       id: w.id as number,
       code: w.code as string,
@@ -148,6 +120,7 @@ export async function loadStore(): Promise<Store | null> {
       certifications: (w.certifications as string[]) ?? [],
       certExpiry: w.cert_expiry as string,
       joinedAt: toIso(w.joined_at),
+      rfidUid: (w.rfid_uid as string | null) ?? "",
     })),
     shifts: shiftRows.map((s) => ({
       id: s.id as number,
@@ -316,7 +289,21 @@ export async function loadStore(): Promise<Store | null> {
       result: l.result as Store["accessLogs"][number]["result"],
       reason: l.reason as string,
       scannedAt: toIso(l.scanned_at),
+      vehicleId: (l.vehicle_id as number | null) ?? null,
+      source: (l.source as string) ?? "",
     })),
+    gateActions: gateActionRows.map((g) => ({
+      id: g.id as number,
+      gateCode: g.gate_code as string,
+      action: g.action as Store["gateActions"][number]["action"],
+      reason: g.reason as string,
+      actor: g.actor as string,
+      createdAt: toIso(g.created_at),
+    })),
+    settings: {
+      ...DEFAULT_SYSTEM_SETTINGS,
+      ...((settingsRows.find((r) => Number(r.id) === 1)?.value as object | undefined) ?? {}),
+    },
     punchCache: new DedupeCache(3000),
     nextId: {
       attendance: maxId(attendanceRows),
@@ -335,53 +322,28 @@ export async function loadStore(): Promise<Store | null> {
       audit: maxId(auditRows),
       vehicles: maxId(vehicleRows),
       accessLogs: maxId(accessLogRows),
+      gateActions: maxId(gateActionRows),
     },
   };
+
+  snapshot = buildSnapshot(loaded);
+  return loaded;
 }
 
-const isoOrNull = (v: string | null | undefined) =>
-  v == null ? null : v;
 
-/**
- * Write the whole store back to Postgres (delete-all + chunked re-insert
- * keeps explicit ids stable).
- */
-export async function persistStore(s: Store): Promise<void> {
-  if (!isDbEnabled) return;
+const nullable = (v: string | null | undefined) => (v == null ? null : v);
 
-  // Children first, parents last — no FKs, but keeps deletes predictable.
-  for (const t of [
-    "audit_log",
-    "dsr_requests",
-    "consents",
-    "access_logs",
-    "vehicles",
-    "registrations",
-    "swaps",
-    "tips",
-    "broadcasts",
-    "applicants",
-    "evaluations",
-    "tasks",
-    "corrections",
-    "attendance",
-    "shifts",
-    "workers",
-  ]) {
-    try {
-      await deleteAll(t);
-    } catch (err) {
-      if (isMissingTable(err)) {
-        console.warn(`[db] table "${t}" missing — skipping delete (run migrations)`);
-        continue;
-      }
-      throw err;
-    }
-  }
+interface TableSpec {
+  table: string;
+  rows: (s: Store) => Row[];
+}
 
-  await insertChunked(
-    "workers",
-    s.workers.map((w) => ({
+/** Store → table rows. Order matters only for readability (no FKs). */
+const TABLES: TableSpec[] = [
+  {
+    table: "workers",
+    rows: (s) =>
+      s.workers.map((w) => ({
       id: w.id,
       code: w.code,
       full_name: w.fullName,
@@ -406,12 +368,13 @@ export async function persistStore(s: Store): Promise<void> {
       certifications: w.certifications,
       cert_expiry: w.certExpiry,
       joined_at: w.joinedAt,
+      rfid_uid: w.rfidUid || null,
     })),
-  );
-
-  await insertChunked(
-    "shifts",
-    s.shifts.map((r) => ({
+  },
+  {
+    table: "shifts",
+    rows: (s) =>
+      s.shifts.map((r) => ({
       id: r.id,
       worker_id: r.workerId,
       zone_slug: r.zoneSlug,
@@ -423,16 +386,16 @@ export async function persistStore(s: Store): Promise<void> {
       note: r.note,
       sort_index: r.sortIndex,
     })),
-  );
-
-  await insertChunked(
-    "attendance",
-    s.attendance.map((a) => ({
+  },
+  {
+    table: "attendance",
+    rows: (s) =>
+      s.attendance.map((a) => ({
       id: a.id,
       worker_id: a.workerId,
       zone_slug: a.zoneSlug,
       clock_in_at: a.clockInAt,
-      clock_out_at: isoOrNull(a.clockOutAt),
+      clock_out_at: nullable(a.clockOutAt),
       status: a.status,
       hours: a.hours,
       break_minutes: a.breakMinutes,
@@ -443,11 +406,11 @@ export async function persistStore(s: Store): Promise<void> {
       method: a.method,
       note: a.note,
     })),
-  );
-
-  await insertChunked(
-    "corrections",
-    s.corrections.map((c) => ({
+  },
+  {
+    table: "corrections",
+    rows: (s) =>
+      s.corrections.map((c) => ({
       id: c.id,
       worker_id: c.workerId,
       attendance_date: c.attendanceDate,
@@ -457,11 +420,11 @@ export async function persistStore(s: Store): Promise<void> {
       status: c.status,
       created_at: c.createdAt,
     })),
-  );
-
-  await insertChunked(
-    "tasks",
-    s.tasks.map((t) => ({
+  },
+  {
+    table: "tasks",
+    rows: (s) =>
+      s.tasks.map((t) => ({
       id: t.id,
       title: t.title,
       zone_slug: t.zoneSlug,
@@ -470,11 +433,11 @@ export async function persistStore(s: Store): Promise<void> {
       priority: t.priority,
       due_time: t.dueTime,
     })),
-  );
-
-  await insertChunked(
-    "evaluations",
-    s.evaluations.map((e) => ({
+  },
+  {
+    table: "evaluations",
+    rows: (s) =>
+      s.evaluations.map((e) => ({
       id: e.id,
       worker_id: e.workerId,
       reviewer: e.reviewer,
@@ -486,11 +449,11 @@ export async function persistStore(s: Store): Promise<void> {
       summary: e.summary,
       created_at: e.createdAt,
     })),
-  );
-
-  await insertChunked(
-    "applicants",
-    s.applicants.map((a) => ({
+  },
+  {
+    table: "applicants",
+    rows: (s) =>
+      s.applicants.map((a) => ({
       id: a.id,
       full_name: a.fullName,
       role: a.role,
@@ -500,11 +463,11 @@ export async function persistStore(s: Store): Promise<void> {
       note: a.note,
       applied_at: a.appliedAt,
     })),
-  );
-
-  await insertChunked(
-    "broadcasts",
-    s.broadcasts.map((b) => ({
+  },
+  {
+    table: "broadcasts",
+    rows: (s) =>
+      s.broadcasts.map((b) => ({
       id: b.id,
       severity: b.severity,
       title: b.title,
@@ -513,11 +476,11 @@ export async function persistStore(s: Store): Promise<void> {
       author: b.author,
       created_at: b.createdAt,
     })),
-  );
-
-  await insertChunked(
-    "tips",
-    s.tips.map((t) => ({
+  },
+  {
+    table: "tips",
+    rows: (s) =>
+      s.tips.map((t) => ({
       id: t.id,
       worker_id: t.workerId,
       zone_slug: t.zoneSlug,
@@ -527,11 +490,11 @@ export async function persistStore(s: Store): Promise<void> {
       entry_date: t.entryDate,
       created_at: t.createdAt,
     })),
-  );
-
-  await insertChunked(
-    "swaps",
-    s.swaps.map((sw) => ({
+  },
+  {
+    table: "swaps",
+    rows: (s) =>
+      s.swaps.map((sw) => ({
       id: sw.id,
       shift_id: sw.shiftId,
       requester_id: sw.requesterId,
@@ -539,13 +502,13 @@ export async function persistStore(s: Store): Promise<void> {
       note: sw.note,
       status: sw.status,
       created_at: sw.createdAt,
-      decided_at: isoOrNull(sw.decidedAt),
+      decided_at: nullable(sw.decidedAt),
     })),
-  );
-
-  await insertChunked(
-    "registrations",
-    s.registrations.map((r) => ({
+  },
+  {
+    table: "registrations",
+    rows: (s) =>
+      s.registrations.map((r) => ({
       id: r.id,
       token: r.token,
       full_name: r.fullName,
@@ -567,24 +530,24 @@ export async function persistStore(s: Store): Promise<void> {
       worker_id: r.workerId ?? null,
       employee_code: r.employeeCode ?? null,
     })),
-  );
-
-  await insertChunked(
-    "consents",
-    s.consents.map((c) => ({
+  },
+  {
+    table: "consents",
+    rows: (s) =>
+      s.consents.map((c) => ({
       id: c.id,
       worker_id: c.workerId,
       worker_name: c.workerName,
       kind: c.kind,
       version: c.version,
       granted_at: c.grantedAt,
-      withdrawn_at: isoOrNull(c.withdrawnAt),
+      withdrawn_at: nullable(c.withdrawnAt),
     })),
-  );
-
-  await insertChunked(
-    "dsr_requests",
-    s.dsrRequests.map((r) => ({
+  },
+  {
+    table: "dsr_requests",
+    rows: (s) =>
+      s.dsrRequests.map((r) => ({
       id: r.id,
       worker_id: r.workerId,
       worker_name: r.workerName,
@@ -594,11 +557,11 @@ export async function persistStore(s: Store): Promise<void> {
       due_date: r.dueDate,
       created_at: r.createdAt,
     })),
-  );
-
-  await insertChunked(
-    "audit_log",
-    s.auditLog.map((a) => ({
+  },
+  {
+    table: "audit_log",
+    rows: (s) =>
+      s.auditLog.map((a) => ({
       id: a.id,
       actor: a.actor,
       action: a.action,
@@ -607,11 +570,11 @@ export async function persistStore(s: Store): Promise<void> {
       detail: a.detail,
       created_at: a.createdAt,
     })),
-  );
-
-  await insertChunked(
-    "vehicles",
-    s.vehicles.map((v) => ({
+  },
+  {
+    table: "vehicles",
+    rows: (s) =>
+      s.vehicles.map((v) => ({
       id: v.id,
       worker_id: v.workerId,
       plate_number: v.plateNumber,
@@ -620,11 +583,11 @@ export async function persistStore(s: Store): Promise<void> {
       is_active: v.isActive,
       registered_at: v.registeredAt,
     })),
-  );
-
-  await insertChunked(
-    "access_logs",
-    s.accessLogs.map((l) => ({
+  },
+  {
+    table: "access_logs",
+    rows: (s) =>
+      s.accessLogs.map((l) => ({
       id: l.id,
       worker_id: l.workerId,
       gate_code: l.gateCode,
@@ -634,6 +597,183 @@ export async function persistStore(s: Store): Promise<void> {
       result: l.result,
       reason: l.reason,
       scanned_at: l.scannedAt,
+      vehicle_id: l.vehicleId ?? null,
+      source: l.source ?? "",
     })),
-  );
+  },
+  {
+    table: "gate_actions",
+    rows: (s) =>
+      s.gateActions.map((g) => ({
+        id: g.id,
+        gate_code: g.gateCode,
+        action: g.action,
+        reason: g.reason,
+        actor: g.actor,
+        created_at: g.createdAt,
+      })),
+  },
+  {
+    table: "system_settings",
+    rows: (s) => [{ id: 1, value: s.settings, updated_at: new Date(0).toISOString() }],
+  },
+];
+
+/** Last state confirmed by the database: table → (id → serialised row). */
+let snapshot: Map<string, Map<string, string>> | null = null;
+/** Tables / columns PostgREST reported missing (pending migration). */
+const missingTables = new Set<string>();
+const missingColumns = new Map<string, Set<string>>();
+
+function buildSnapshot(s: Store): Map<string, Map<string, string>> {
+  const snap = new Map<string, Map<string, string>>();
+  for (const spec of TABLES) {
+    const m = new Map<string, string>();
+    for (const row of spec.rows(s)) m.set(String(row.id), JSON.stringify(row));
+    snap.set(spec.table, m);
+  }
+  return snap;
+}
+
+async function fetchAll(table: string): Promise<Row[]> {
+  const out: Row[] = [];
+  const page = 1000;
+  for (let offset = 0; ; offset += page) {
+    const rows = await rest<Row[]>(table, {
+      query: `select=*&order=id.asc&limit=${page}&offset=${offset}`,
+    });
+    out.push(...rows);
+    if (rows.length < page) break;
+  }
+  return out;
+}
+
+function stripMissing(table: string, rows: Row[]): Row[] {
+  const cols = missingColumns.get(table);
+  if (!cols || cols.size === 0) return rows;
+  return rows.map((r) => {
+    const copy = { ...r };
+    for (const c of cols) delete copy[c];
+    return copy;
+  });
+}
+
+/** Column name from a PGRST204 "Could not find the 'x' column" error. */
+function missingColumn(err: unknown): string | null {
+  if (!(err instanceof DbError)) return null;
+  const m = /Could not find the '([^']+)' column/i.exec(err.body);
+  return m ? m[1] : null;
+}
+
+const CHUNK = 400;
+
+async function upsertRows(table: string, rows: Row[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const slice = rows.slice(i, i + CHUNK);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        await rest(table, {
+          method: "POST",
+          query: "on_conflict=id",
+          prefer: "resolution=merge-duplicates,return=minimal",
+          body: stripMissing(table, slice),
+        });
+        break;
+      } catch (err) {
+        const col = missingColumn(err);
+        if (col && attempt < 3) {
+          console.warn(`[db] ${table}.${col} missing — run the latest migration. Saving without it.`);
+          if (!missingColumns.has(table)) missingColumns.set(table, new Set());
+          missingColumns.get(table)!.add(col);
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+}
+
+async function deleteIds(table: string, ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += 200) {
+    const slice = ids.slice(i, i + 200);
+    await rest(table, {
+      method: "DELETE",
+      query: `id=in.(${slice.map((v) => encodeURIComponent(v)).join(",")})`,
+      prefer: "return=minimal",
+    });
+  }
+}
+
+async function writeDiff(s: Store): Promise<void> {
+  const next = buildSnapshot(s);
+  const prev = snapshot ?? new Map<string, Map<string, string>>();
+
+  for (const spec of TABLES) {
+    if (missingTables.has(spec.table)) continue;
+    const before = prev.get(spec.table) ?? new Map<string, string>();
+    const after = next.get(spec.table)!;
+
+    const changed: Row[] = [];
+    for (const [id, json] of after) {
+      if (before.get(id) !== json) changed.push(JSON.parse(json) as Row);
+    }
+    const removed = [...before.keys()].filter((id) => !after.has(id));
+
+    try {
+      if (changed.length) await upsertRows(spec.table, changed);
+      if (removed.length) await deleteIds(spec.table, removed);
+      prev.set(spec.table, after);
+    } catch (err) {
+      if (isMissingTable(err)) {
+        console.warn(`[db] table "${spec.table}" missing — run supabase/migrations. Skipping.`);
+        missingTables.add(spec.table);
+        continue;
+      }
+      // Leave this table's snapshot untouched so the next write retries it.
+      console.error(`[db] saving ${spec.table} failed:`, err instanceof Error ? err.message : err);
+    }
+  }
+  snapshot = prev;
+}
+
+let queue: Promise<void> = Promise.resolve();
+
+/**
+ * Save the rows that changed since the last successful write. Calls are
+ * serialised; awaiting the returned promise waits for this write to land.
+ */
+export function persistStore(s: Store): Promise<void> {
+  if (!isDbEnabled) return Promise.resolve();
+  const run = queue.then(() => writeDiff(s));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * Replace everything in the database with `s` (demo reset / first seed).
+ */
+export function replaceStore(s: Store): Promise<void> {
+  if (!isDbEnabled) return Promise.resolve();
+  const run = queue.then(async () => {
+    for (const spec of TABLES) {
+      if (missingTables.has(spec.table)) continue;
+      try {
+        await rest(spec.table, {
+          method: "DELETE",
+          query: "id=not.is.null",
+          prefer: "return=minimal",
+        });
+      } catch (err) {
+        if (isMissingTable(err)) {
+          missingTables.add(spec.table);
+          continue;
+        }
+        throw err;
+      }
+    }
+    snapshot = new Map();
+    await writeDiff(s);
+  });
+  queue = run.catch(() => undefined);
+  return run;
 }

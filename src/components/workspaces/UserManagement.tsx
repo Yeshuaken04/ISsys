@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, ShieldCheck, UserCog, UserPlus, UserX } from "lucide-react";
-import { StatusPill } from "@/components/motion/Overlays";
-import { useToast } from "@/components/motion/Toast";
-import { cn } from "@/lib/utils";
-import type { AuthRole } from "@/lib/auth";
+import { KeyRound, Loader2, Plus, Trash2, X } from "lucide-react";
+import { cn, formatDate } from "@/lib/utils";
+import { ROLE_LABEL, ROLE_SUMMARY, ROLES, type AuthRole } from "@/lib/rbac";
 
 interface ManagedUser {
   id: number;
@@ -17,63 +15,53 @@ interface ManagedUser {
   createdAt: string;
 }
 
-const ROLES: { value: AuthRole; label: string }[] = [
-  { value: "admin", label: "Admin" },
-  { value: "supervisor", label: "Supervisor" },
-  { value: "staff", label: "Staff" },
-];
-
-const field =
-  "h-11 w-full rounded-xl border border-[var(--hairline-strong)] bg-white/60 px-3.5 text-[13px] outline-none transition focus:border-[#1F7A8C]";
+type Msg = { ok: boolean; text: string } | null;
 
 export default function UserManagement() {
-  const toast = useToast();
   const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [denied, setDenied] = useState(false);
+  const [me, setMe] = useState("");
   const [loading, setLoading] = useState(true);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [resetFor, setResetFor] = useState<ManagedUser | null>(null);
 
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [role, setRole] = useState<AuthRole>("staff");
-  const [title, setTitle] = useState("");
-  const [password, setPassword] = useState("");
+  const [form, setForm] = useState({ name: "", email: "", role: "guard" as AuthRole, title: "", password: "" });
   const [busy, setBusy] = useState(false);
-
-  const [resetId, setResetId] = useState<number | null>(null);
-  const [resetPassword, setResetPassword] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/admin/users", { cache: "no-store" });
-      if (res.status === 403) {
-        setDenied(true);
+      const j = (await res.json()) as { users?: ManagedUser[]; me?: string; message?: string };
+      if (!res.ok) {
+        setMsg({ ok: false, text: j.message ?? "Couldn't load accounts." });
         return;
       }
-      const j = (await res.json()) as { users: ManagedUser[] };
-      setUsers(j.users);
+      setUsers(j.users ?? []);
+      setMe(j.me ?? "");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    const t = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(t);
   }, [load]);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setMsg(null);
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, name, role, title, password }),
+        body: JSON.stringify(form),
       });
-      const json = (await res.json()) as { ok: boolean; message: string };
-      toast.push({ title: json.ok ? "Account created" : "Rejected", description: json.message, tone: json.ok ? "success" : "warning" });
-      if (json.ok) {
-        setEmail(""); setName(""); setTitle(""); setPassword("");
+      const j = (await res.json()) as { ok: boolean; message: string };
+      setMsg({ ok: j.ok, text: j.message });
+      if (j.ok) {
+        setForm({ name: "", email: "", role: "guard", title: "", password: "" });
         await load();
       }
     } finally {
@@ -81,174 +69,200 @@ export default function UserManagement() {
     }
   };
 
-  const patch = async (id: number, body: Record<string, unknown>, label: string) => {
-    const res = await fetch(`/api/admin/users/${id}`, {
+  const update = async (u: ManagedUser, body: Record<string, unknown>) => {
+    const res = await fetch(`/api/admin/users/${u.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const json = (await res.json()) as { ok: boolean; message: string };
-    toast.push({ title: label, description: json.message, tone: json.ok ? "success" : "warning" });
-    if (json.ok) {
-      setResetId(null);
-      setResetPassword("");
-      await load();
-    }
+    const j = (await res.json()) as { ok: boolean; message: string };
+    setMsg({ ok: j.ok, text: j.message });
+    await load();
+    return j.ok;
   };
 
-  if (denied) {
-    return (
-      <section className="surface-paper rounded-[14px] p-8 text-center">
-        <UserX className="mx-auto size-8 text-[var(--fg-muted)]" aria-hidden />
-        <p className="mt-3 text-[14px] font-semibold text-[var(--fg-heading)]">Admins only</p>
-        <p className="mt-1 text-[12.5px] text-[var(--fg-muted)]">
-          Sign in with an administrator account to manage user access.
-        </p>
-      </section>
-    );
-  }
+  const remove = async (u: ManagedUser) => {
+    if (!window.confirm(`Delete ${u.name}'s account (${u.email})? They will be signed out and can't sign in again.`)) return;
+    const res = await fetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
+    const j = (await res.json()) as { ok: boolean; message: string };
+    setMsg({ ok: j.ok, text: j.message });
+    await load();
+  };
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
-      <section className="surface-paper rounded-[14px] p-6">
-        <span className="tide-tag text-[#0B2A3A]">Provision access</span>
-        <h3 className="mt-3 font-display text-[21px] font-semibold text-[var(--fg-heading)]">
-          Create staff account
-        </h3>
-        <p className="mt-1.5 text-[13px] text-[var(--fg-muted)]">
-          Admins issue login credentials for supervisors and staff. Public
-          self-registration always creates staff-level accounts.
-        </p>
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <section className="surface-paper rounded-[10px]">
+        <div className="border-b border-[var(--hairline)] p-4">
+          <h2 className="text-[17px] font-bold text-[var(--fg-heading)]">Accounts</h2>
+          <p className="text-[13px] text-[var(--fg-muted)]">
+            {users.filter((u) => u.active).length} active · {users.filter((u) => !u.active).length} deactivated.
+            Changing a role or deactivating takes effect on the person&apos;s next click.
+          </p>
+        </div>
+        {msg ? <p className={cn("border-b border-[var(--hairline)] px-4 py-2 text-[13px]", msg.ok ? "text-[#146B43]" : "text-[#9B2A22]")}>{msg.text}</p> : null}
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Person</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading && users.length === 0 ? (
+                <tr><td colSpan={5} className="py-10 text-center"><Loader2 className="mx-auto size-5 animate-spin" aria-label="Loading" /></td></tr>
+              ) : null}
+              {users.map((u) => {
+                const self = u.email === me;
+                return (
+                  <tr key={u.id} className={cn(!u.active && "opacity-70")}>
+                    <td>
+                      <span className="block font-semibold">{u.name}{self ? <span className="ml-1.5 text-[12px] font-normal text-[var(--fg-muted)]">(you)</span> : null}</span>
+                      <span className="block text-[12.5px] text-[var(--fg-muted)]">{u.email}</span>
+                      {u.title ? <span className="block text-[12px] text-[var(--fg-muted)]">{u.title}</span> : null}
+                    </td>
+                    <td>
+                      <select
+                        value={u.role}
+                        disabled={self}
+                        onChange={(e) => void update(u, { role: e.target.value })}
+                        className="field h-9 w-auto py-1 text-[13px]"
+                        aria-label={`Role for ${u.name}`}
+                      >
+                        {ROLES.map((r) => (
+                          <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        disabled={self}
+                        onClick={() => void update(u, { active: !u.active })}
+                        className={cn(
+                          "rounded-full px-2.5 py-1 text-[12px] font-semibold disabled:cursor-not-allowed",
+                          u.active ? "bg-[#1E8E5A]/12 text-[#146B43] hover:bg-[#1E8E5A]/20" : "bg-[#C8372D]/12 text-[#9B2A22] hover:bg-[#C8372D]/20",
+                        )}
+                        title={self ? "You can't deactivate yourself" : u.active ? "Click to deactivate" : "Click to activate"}
+                      >
+                        {u.active ? "Active" : "Deactivated"}
+                      </button>
+                    </td>
+                    <td className="whitespace-nowrap text-[13px] text-[var(--fg-muted)]">
+                      {new Date(u.createdAt).getTime() > 0 ? formatDate(u.createdAt) : "Built-in"}
+                    </td>
+                    <td className="whitespace-nowrap text-right">
+                      <button type="button" onClick={() => setResetFor(u)} className="btn btn-ghost h-8 px-2.5 text-[12.5px]">
+                        <KeyRound className="size-3.5" aria-hidden /> Reset password
+                      </button>
+                      {!self ? (
+                        <button
+                          type="button"
+                          onClick={() => void remove(u)}
+                          className="ml-1 inline-grid size-8 place-items-center rounded-md text-[var(--fg-muted)] hover:bg-[#C8372D]/10 hover:text-[#9B2A22]"
+                          aria-label={`Delete ${u.name}`}
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-        <form className="mt-5 flex flex-col gap-3" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" className={field} required />
-          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Work email" className={field} required />
-          <div className="grid grid-cols-2 gap-3">
-            <select value={role} onChange={(e) => setRole(e.target.value as AuthRole)} className={field}>
+      <div className="space-y-5">
+        <form onSubmit={create} className="surface-paper space-y-3 rounded-[10px] p-5">
+          <h2 className="text-[17px] font-bold text-[var(--fg-heading)]">Create an account</h2>
+          <label className="block text-[13.5px] font-semibold">
+            Full name
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="field mt-1.5" required />
+          </label>
+          <label className="block text-[13.5px] font-semibold">
+            Email
+            <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="field mt-1.5" required autoComplete="off" />
+          </label>
+          <label className="block text-[13.5px] font-semibold">
+            Role
+            <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as AuthRole })} className="field mt-1.5">
               {ROLES.map((r) => (
-                <option key={r.value} value={r.value}>{r.label}</option>
+                <option key={r} value={r}>{ROLE_LABEL[r]}</option>
               ))}
             </select>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Job title" className={field} />
-          </div>
-          <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
-            placeholder="Temporary password (min. 8 chars)"
-            className={field}
-            required
-            minLength={8}
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="mt-1 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#0B2A3A] text-[13px] font-semibold text-[#F8F5EE] transition hover:bg-[#104254] disabled:opacity-50"
-          >
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <UserPlus className="size-4" />}
+            <span className="mt-1 block text-[12.5px] font-normal text-[var(--fg-muted)]">{ROLE_SUMMARY[form.role]}</span>
+          </label>
+          <label className="block text-[13.5px] font-semibold">
+            Job title <span className="font-normal text-[var(--fg-muted)]">(optional)</span>
+            <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Night shift guard" className="field mt-1.5" />
+          </label>
+          <label className="block text-[13.5px] font-semibold">
+            Temporary password
+            <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="field mt-1.5" minLength={8} required autoComplete="new-password" />
+            <span className="mt-1 block text-[12.5px] font-normal text-[var(--fg-muted)]">At least 8 characters. Share it privately.</span>
+          </label>
+          <button type="submit" disabled={busy} className="btn btn-primary w-full">
+            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
             Create account
           </button>
         </form>
-      </section>
 
-      <section className="surface-paper rounded-[14px] p-6">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <span className="tide-tag text-[#0B2A3A]">Directory</span>
-            <h3 className="mt-3 font-display text-[21px] font-semibold text-[var(--fg-heading)]">
-              {users.length} accounts
-            </h3>
-          </div>
-          <UserCog className="size-5 text-[#1F7A8C]" aria-hidden />
-        </div>
-
-        {loading ? (
-          <p className="mt-6 flex items-center gap-2 text-[13px] text-[var(--fg-muted)]">
-            <Loader2 className="size-4 animate-spin" /> Loading accounts…
-          </p>
-        ) : (
-          <ul className="mt-4 divide-y divide-[var(--hairline)]">
-            {users.map((u) => (
-              <li key={u.id} className="py-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold text-[var(--fg-heading)]">{u.name}</p>
-                    <p className="truncate font-mono text-[11px] text-[var(--fg-muted)]">{u.email}</p>
-                    <p className="text-[11px] text-[var(--fg-muted)]">{u.title || "—"}</p>
-                  </div>
-                  <select
-                    value={u.role}
-                    onChange={(e) => void patch(u.id, { role: e.target.value }, `Role → ${e.target.value}`)}
-                    className="h-9 rounded-lg border border-[var(--hairline)] bg-white/60 px-2 text-[12px] font-semibold"
-                    aria-label={`Role for ${u.email}`}
-                  >
-                    {ROLES.map((r) => (
-                      <option key={r.value} value={r.value}>{r.label}</option>
-                    ))}
-                  </select>
-                  <StatusPill
-                    className={cn(
-                      u.active
-                        ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                        : "border-rose-300 bg-rose-50 text-rose-700",
-                    )}
-                  >
-                    {u.active ? "active" : "disabled"}
-                  </StatusPill>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setResetId(resetId === u.id ? null : u.id)}
-                      className="rounded-lg border border-[var(--hairline)] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--fg-muted)] transition hover:text-[var(--fg-heading)]"
-                    >
-                      Reset PW
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void patch(u.id, { active: !u.active }, u.active ? "Account disabled" : "Account enabled")}
-                      className={cn(
-                        "rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition",
-                        u.active
-                          ? "border-rose-200 text-rose-600 hover:bg-rose-50"
-                          : "border-emerald-200 text-emerald-700 hover:bg-emerald-50",
-                      )}
-                    >
-                      {u.active ? "Disable" : "Enable"}
-                    </button>
-                  </div>
-                </div>
-                {resetId === u.id && (
-                  <form
-                    className="mt-2 flex gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (resetPassword.length >= 8) void patch(u.id, { password: resetPassword }, "Password reset");
-                    }}
-                  >
-                    <input
-                      type="password"
-                      value={resetPassword}
-                      onChange={(e) => setResetPassword(e.target.value)}
-                      placeholder="New password (min. 8 chars)"
-                      className="h-9 flex-1 rounded-lg border border-[var(--hairline-strong)] bg-white/60 px-3 text-[12px] outline-none focus:border-[#1F7A8C]"
-                      minLength={8}
-                      required
-                    />
-                    <button type="submit" className="rounded-lg bg-[#0B2A3A] px-3 text-[12px] font-semibold text-[#F8F5EE]">
-                      Save
-                    </button>
-                  </form>
-                )}
-              </li>
+        <section className="surface-paper rounded-[10px] p-5">
+          <h2 className="text-[15px] font-bold text-[var(--fg-heading)]">What each role can do</h2>
+          <dl className="mt-2 space-y-2 text-[13px]">
+            {ROLES.map((r) => (
+              <div key={r}>
+                <dt className="font-semibold">{ROLE_LABEL[r]}</dt>
+                <dd className="text-[var(--fg-muted)]">{ROLE_SUMMARY[r]}</dd>
+              </div>
             ))}
-            {users.length === 0 && (
-              <li className="flex items-center gap-2 py-8 text-center text-[13px] text-[var(--fg-muted)]">
-                <ShieldCheck className="size-4" /> No accounts found — database may not be migrated yet.
-              </li>
-            )}
-          </ul>
-        )}
-      </section>
+          </dl>
+        </section>
+      </div>
+
+      {resetFor ? <ResetDialog user={resetFor} onClose={() => setResetFor(null)} onSave={(pw) => update(resetFor, { password: pw })} /> : null}
+    </div>
+  );
+}
+
+function ResetDialog({ user, onClose, onSave }: { user: ManagedUser; onClose: () => void; onSave: (pw: string) => Promise<boolean> }) {
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="fixed inset-0 z-[150] grid place-items-center bg-[#14212B]/55 px-4" onClick={onClose}>
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          const ok = await onSave(pw);
+          setBusy(false);
+          if (ok) onClose();
+        }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reset-title"
+        className="w-full max-w-sm rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] p-5 shadow-tide-lg"
+      >
+        <div className="flex items-start justify-between">
+          <h2 id="reset-title" className="text-[17px] font-bold">Reset password</h2>
+          <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md hover:bg-[var(--surface-muted)]" aria-label="Cancel"><X className="size-4" /></button>
+        </div>
+        <p className="mt-1 text-[13px] text-[var(--fg-muted)]">{user.name} will be signed out on every device.</p>
+        <label className="mt-4 block text-[13.5px] font-semibold">
+          New password
+          <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={8} required autoFocus className="field mt-1.5" autoComplete="new-password" />
+        </label>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn btn-ghost">Cancel</button>
+          <button type="submit" disabled={busy || pw.length < 8} className="btn btn-primary">Save password</button>
+        </div>
+      </form>
     </div>
   );
 }

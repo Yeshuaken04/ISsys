@@ -113,38 +113,38 @@ export const STATUS_META: Record<
 > = {
   present: {
     label: "On Duty",
-    tone: "bg-[#7FC8B5]/20 text-[#14473A] dark:text-[#B2E2D5] border-[#2A7A68]/35",
-    dot: "bg-[#2A7A68]",
+    tone: "bg-[#7DC4E4]/20 text-[#146B43] dark:text-[#B9DDF0] border-[#1E8E5A]/35",
+    dot: "bg-[#1E8E5A]",
     shape: "●",
   },
   late: {
     label: "Late",
-    tone: "bg-[#FF6B4A]/15 text-[#9E2E16] dark:text-[#FFC1B3] border-[#C73E20]/40",
-    dot: "bg-[#E04E2E]",
+    tone: "bg-[#F0B323]/15 text-[#7A5200] dark:text-[#F8DC8A] border-[#9A6700]/40",
+    dot: "bg-[#D49A0E]",
     shape: "▲",
   },
   overtime: {
     label: "Overtime",
-    tone: "bg-[#1F7A8C]/16 text-[#0B2A3A] dark:text-[#9BC4D3] border-[#1F7A8C]/40",
-    dot: "bg-[#1F7A8C]",
+    tone: "bg-[#0A5C8A]/16 text-[#14212B] dark:text-[#A8C6DA] border-[#0A5C8A]/40",
+    dot: "bg-[#0A5C8A]",
     shape: "◆",
   },
   absent: {
     label: "Absent",
-    tone: "bg-[#C73E20]/15 text-[#8A1F0B] dark:text-[#FF967D] border-[#C73E20]/50",
-    dot: "bg-[#C73E20]",
+    tone: "bg-[#9A6700]/15 text-[#8A1F0B] dark:text-[#F6CB55] border-[#9A6700]/50",
+    dot: "bg-[#9A6700]",
     shape: "■",
   },
   break: {
     label: "On Break",
-    tone: "bg-[#C9AF82]/25 text-[#5A4426] dark:text-[#EFE3CC] border-[#A98B5B]/45",
-    dot: "bg-[#A98B5B]",
+    tone: "bg-[#C3CCD4]/25 text-[#3E4A56] dark:text-[#F3F5F7] border-[#7B8794]/45",
+    dot: "bg-[#7B8794]",
     shape: "◐",
   },
   on_leave: {
     label: "On Leave",
-    tone: "bg-[#0B2A3A]/8 text-[#39505C] dark:text-[#B8CED6] border-[#0B2A3A]/20",
-    dot: "bg-[#63808E]",
+    tone: "bg-[#14212B]/8 text-[#4A5866] dark:text-[#B5C1CB] border-[#14212B]/20",
+    dot: "bg-[#66737F]",
     shape: "○",
   },
 };
@@ -155,19 +155,19 @@ export const SHIFT_STATUS_META: Record<
 > = {
   approved: {
     label: "Approved",
-    tone: "bg-[#7FC8B5]/20 text-[#14473A] border-[#2A7A68]/35",
+    tone: "bg-[#7DC4E4]/20 text-[#146B43] border-[#1E8E5A]/35",
   },
   scheduled: {
     label: "Scheduled",
-    tone: "bg-[#1F7A8C]/14 text-[#0B2A3A] border-[#1F7A8C]/35",
+    tone: "bg-[#0A5C8A]/14 text-[#14212B] border-[#0A5C8A]/35",
   },
   swap_requested: {
     label: "Swap requested",
-    tone: "bg-[#C9AF82]/25 text-[#5A4426] border-[#A98B5B]/45",
+    tone: "bg-[#C3CCD4]/25 text-[#3E4A56] border-[#7B8794]/45",
   },
   conflict: {
     label: "Conflict",
-    tone: "bg-[#FF6B4A]/18 text-[#9E2E16] border-[#C73E20]/45",
+    tone: "bg-[#F0B323]/18 text-[#7A5200] border-[#9A6700]/45",
   },
 };
 
@@ -391,7 +391,7 @@ export function avatarStyle(hue: number) {
     background: `linear-gradient(145deg, hsl(${hue} 42% 32%) 0%, hsl(${
       (hue + 28) % 360
     } 46% 20%) 100%)`,
-    color: "#F8F5EE",
+    color: "#FFFFFF",
   };
 }
 

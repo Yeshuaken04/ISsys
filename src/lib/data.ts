@@ -31,7 +31,6 @@ import type {
   OverviewStats,
   PendingRegistration,
   PrivacyPayload,
-  PunchMethod,
   ShiftCard,
   ShiftStatus,
   SwapRequest,
@@ -49,7 +48,11 @@ import {
   validateBarcode,
 } from "./scanner";
 import { checkGeofence, computeFairness, round, zoneCenter } from "./utils";
-import { loadStore, persistStore } from "@/db/persist";
+import { loadStore, persistStore, replaceStore } from "@/db/persist";
+import { isDbEnabled } from "@/db";
+import { currentActor } from "@/lib/guard";
+import { phNow } from "@/lib/domain";
+import { DEFAULT_SYSTEM_SETTINGS, sanitizeSettings, type SystemSettings } from "@/lib/settings";
 
 /**
  * IS SYSTEM · demo data layer.
@@ -156,6 +159,19 @@ export interface AccessLogRow {
   result: "allowed" | "denied" | "duplicate";
   reason: string;
   scannedAt: string;
+  vehicleId?: number | null;
+  /** camera | usb_gun | manual | device | override */
+  source?: string;
+}
+
+/** Manual barrier action with mandatory reason (capstone gate_actions). */
+export interface GateActionRow {
+  id: number;
+  gateCode: string;
+  action: "open" | "hold_open" | "close";
+  reason: string;
+  actor: string;
+  createdAt: string;
 }
 
 export interface Store {
@@ -175,16 +191,25 @@ export interface Store {
   auditLog: AuditEntry[];
   vehicles: VehicleRow[];
   accessLogs: AccessLogRow[];
+  gateActions: GateActionRow[];
+  settings: SystemSettings;
   punchCache: DedupeCache;
-  nextId: { attendance: number; shifts: number; tips: number; swaps: number; corrections: number; tasks: number; evaluations: number; applicants: number; broadcasts: number; workers: number; registrations: number; consents: number; dsr: number; audit: number; vehicles: number; accessLogs: number };
+  nextId: { attendance: number; shifts: number; tips: number; swaps: number; corrections: number; tasks: number; evaluations: number; applicants: number; broadcasts: number; workers: number; registrations: number; consents: number; dsr: number; audit: number; vehicles: number; accessLogs: number; gateActions: number };
 }
 
 /* ------------------------------------------------------------------ */
 /* Seeding                                                             */
 /* ------------------------------------------------------------------ */
 
+/** Calendar date in Philippine time (UTC+8) — servers run in UTC. */
 function isoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  return new Date(d.getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** Build a Date for a PH wall-clock time on the PH calendar day of `day`. */
+function phAt(day: Date, hours: number, minutes: number): Date {
+  const date = isoDate(day);
+  return new Date(`${date}T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00+08:00`);
 }
 
 function buildStore(): Store {
@@ -198,6 +223,7 @@ function buildStore(): Store {
       now.getMonth(),
       14,
     ).toISOString(),
+    rfidUid: i < 12 ? `04A1${(0x3c00 + i * 97).toString(16).toUpperCase()}7F` : "",
   })) as Worker[];
 
   const codeToId = new Map(workers.map((w) => [w.code, w.id]));
@@ -399,7 +425,7 @@ function buildStore(): Store {
 
   const auditLog: AuditEntry[] = [
     { id: 1, actor: "Ate Liza Mendoza", action: "approve", entity: "registration", entityId: "AV-1041", detail: "Approved Sherwin Flores → Commis Cook, Kitchen", createdAt: new Date(now.getTime() - 5 * 24 * 3_600_000).toISOString() },
-    { id: 2, actor: "System", action: "punch", entity: "attendance", entityId: "AV-1001", detail: "Mang Berto clocked in · boats zone · within geofence", createdAt: new Date(now.getTime() - 4 * 3_600_000).toISOString() },
+    { id: 2, actor: "System", action: "punch", entity: "attendance", entityId: "AV-1001", detail: "Mang Berto clocked in · boats zone", createdAt: new Date(now.getTime() - 4 * 3_600_000).toISOString() },
     { id: 3, actor: "People Ops", action: "consent_withdraw", entity: "consent", entityId: "AV-1006", detail: "Photo use consent withdrawn — avatar switched to initials", createdAt: new Date(now.getTime() - 12 * 24 * 3_600_000).toISOString() },
     { id: 4, actor: "Admin", action: "export", entity: "report", entityId: "attendance-2026-12", detail: "Exported attendance CSV (40 workers, 30 days)", createdAt: new Date(now.getTime() - 2 * 24 * 3_600_000).toISOString() },
     { id: 5, actor: "System", action: "import", entity: "import_batch", entityId: "IMP-0091", detail: "Imported 12 certification records (batch undo window active)", createdAt: new Date(now.getTime() - 3 * 24 * 3_600_000).toISOString() },
@@ -415,34 +441,43 @@ function buildStore(): Store {
     { id: 5, workerId: 9, plateNumber: "NCR-5516", vehicleType: "motorcycle", color: "Blue scooter", isActive: true, registeredAt: new Date(now.getTime() - 200 * 24 * 3_600_000).toISOString() },
   ];
 
-  // Recent gate scans — entry/exit pairs for the past few days.
+  // Recent gate scans — entry/exit pairs for the past few days (PH time).
   const accessLogs: AccessLogRow[] = [];
   let logId = 1;
-  const scanWorkers = [1, 2, 3, 5, 7, 9, 11, 14];
-  for (let d = 0; d < 4; d++) {
+  const scanWorkers = [1, 2, 3, 5, 7, 9, 11, 14, 17, 21, 26, 31];
+  const plateFor = new Map(vehicles.map((v) => [v.workerId, v]));
+  for (let d = 0; d < 7; d++) {
     const day = new Date(now.getTime() - d * 24 * 3_600_000);
     for (const wid of scanWorkers) {
       if ((wid + d) % 3 === 0) continue; // not everyone works every day
-      const w = workers[wid - 1];
       const inH = 6 + ((wid + d) % 3);
       const outH = inH + 8 + (wid % 2);
-      const entry = new Date(day);
-      entry.setHours(inH, (wid * 7) % 60, 0, 0);
-      const exit = new Date(day);
-      exit.setHours(outH, (wid * 11) % 60, 0, 0);
+      const entry = phAt(day, inH, (wid * 7) % 60);
+      const exit = phAt(day, outH, (wid * 11) % 60);
+      const v = plateFor.get(wid);
+      if (entry.getTime() > now.getTime()) continue;
       accessLogs.push({
-        id: logId++, workerId: wid, gateCode: d % 2 === 0 ? "GATE-01" : "GATE-02",
-        direction: "entry", credentialType: wid % 2 === 0 ? "qr" : "rfid",
-        credentialValue: `AV-${1000 + wid}`, result: "allowed", reason: "",
-        scannedAt: entry.toISOString(),
+        id: logId++, workerId: wid, gateCode: "GATE-01",
+        direction: "entry", credentialType: v && d % 2 === 0 ? "plate" : wid % 2 === 0 ? "qr" : "rfid",
+        credentialValue: v && d % 2 === 0 ? v.plateNumber : `AV-${1000 + wid}`, result: "allowed", reason: "",
+        scannedAt: entry.toISOString(), vehicleId: v && d % 2 === 0 ? v.id : null, source: "usb_gun",
       });
+      if (exit.getTime() > now.getTime()) continue; // still inside today
       accessLogs.push({
         id: logId++, workerId: wid, gateCode: "GATE-02",
         direction: "exit", credentialType: "qr",
         credentialValue: `AV-${1000 + wid}`, result: "allowed", reason: "",
-        scannedAt: exit.toISOString(),
+        scannedAt: exit.toISOString(), vehicleId: null, source: "usb_gun",
       });
-      void w;
+    }
+    // A couple of refused attempts per day so the denied views aren't empty.
+    const t = phAt(day, 7 + (d % 4), 12 + d);
+    if (t.getTime() < now.getTime()) {
+      accessLogs.push({
+        id: logId++, workerId: 0, gateCode: "GATE-01", direction: "entry",
+        credentialType: "plate", credentialValue: `ZXT-${4100 + d * 37}`, result: "denied",
+        reason: "UNKNOWN_CREDENTIAL", scannedAt: t.toISOString(), vehicleId: null, source: "camera",
+      });
     }
   }
   accessLogs.sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
@@ -464,6 +499,8 @@ function buildStore(): Store {
     auditLog,
     vehicles,
     accessLogs,
+    gateActions: [],
+    settings: { ...DEFAULT_SYSTEM_SETTINGS },
     punchCache: new DedupeCache(3000),
     nextId: {
       attendance: attendance.length + 1,
@@ -481,7 +518,8 @@ function buildStore(): Store {
       dsr: dsrRequests.length + 1,
       audit: auditLog.length + 1,
       vehicles: vehicles.length + 1,
-      accessLogs: accessLogs.length + 1,
+      accessLogs: logId,
+      gateActions: 1,
     },
   };
 }
@@ -501,11 +539,26 @@ async function getStore(): Promise<Store> {
       const loaded = await loadStore();
       const s = loaded ?? buildStore();
       store = s;
-      if (!loaded) await persistStore(s);
+      if (!loaded) await replaceStore(s);
       return s;
     })();
   }
   return storePromise;
+}
+
+/**
+ * Overview for session-free pages (/m, /worker): no PINs, phone numbers,
+ * emergency contacts or RFID UIDs.
+ */
+export async function getPublicOverview(): Promise<OverviewPayload> {
+  const o = await getOverview();
+  return {
+    ...o,
+    workers: o.workers.map((w) => ({ ...w, phone: "", emergencyContact: "", rfidUid: "" })),
+    privacy: { ...o.privacy, consents: [], dsrRequests: [], auditLog: [] },
+    registrations: [],
+    tips: [],
+  };
 }
 
 /** Restore the deterministic demo dataset (used by /api/reset and Settings). */
@@ -513,7 +566,7 @@ export async function resetDemoData(): Promise<void> {
   const s = buildStore();
   store = s;
   storePromise = Promise.resolve(s);
-  await persistStore(s);
+  await replaceStore(s);
 }
 
 const PRIVACY_NOTICE_VERSION = "v1.2";
@@ -527,16 +580,19 @@ function logAudit(
   entityId: string,
   detail: string,
 ): void {
+  // Prefer the signed-in operator; fall back to the caller's label (e.g. the
+  // worker name for session-free clock-ins from the /m pad).
+  const who = currentActor();
   s.auditLog.unshift({
     id: s.nextId.audit++,
-    actor,
+    actor: who ? (who.role === "device" ? `${actor} (gate device)` : who.name) : actor,
     action,
     entity,
     entityId,
     detail,
     createdAt: new Date().toISOString(),
   });
-  if (s.auditLog.length > 300) s.auditLog.length = 300;
+  if (s.auditLog.length > 2000) s.auditLog.length = 2000;
 }
 
 /* ------------------------------------------------------------------ */
@@ -807,7 +863,8 @@ export async function getOverview(): Promise<OverviewPayload> {
     trend30d: build30DayTrend(now),
     attendance: attendanceRows,
     shifts: shiftCards,
-    workers: workerList,
+    // PINs never leave the server — punches are verified in recordPunch.
+    workers: workerList.map((w) => ({ ...w, pin: "••••" })),
     corrections: correctionList,
     tasks: taskList,
     evaluations: evalList,
@@ -875,6 +932,9 @@ export async function recordPunch(payload: ClockPayload): Promise<ClockResult> {
   }
   if (worker.status === "on_leave") {
     return { ok: false, message: "Worker is on approved leave — punch blocked." };
+  }
+  if (worker.status === "suspended") {
+    return { ok: false, message: "This digital ID is suspended. See the operations desk." };
   }
 
   const zoneSlug = payload.zoneSlug ?? worker.zoneSlug;
@@ -946,12 +1006,13 @@ export async function recordPunch(payload: ClockPayload): Promise<ClockResult> {
   const shift =
     mineShifts.find((sh) => sh.shiftDate === today) ?? mineShifts[0];
 
+  // Compare in Philippine wall-clock minutes (server clocks run in UTC).
   let late = false;
-  if (shift) {
+  if (shift && shift.shiftDate === today) {
     const [sh, sm] = shift.startTime.split(":").map(Number);
-    const shiftStart = new Date(now);
-    shiftStart.setHours(sh, sm, 0, 0);
-    late = now.getTime() > shiftStart.getTime() + 10 * 60_000;
+    const ph = phNow();
+    const nowMin = ph.getUTCHours() * 60 + ph.getUTCMinutes();
+    late = nowMin > sh * 60 + (sm || 0) + 10;
   }
 
   const record: AttendanceRecord = {
@@ -1007,6 +1068,162 @@ export async function updateShiftStatus(
         : "Awaiting supervisor review";
   await persistStore(s);
   return { ok: true, message: `Shift #${id} marked ${status.replace("_", " ")}` };
+}
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function shiftHours(start: string, end: string): number {
+  let mins = toMinutes(end) - toMinutes(start);
+  if (mins <= 0) mins += 24 * 60;
+  return mins / 60;
+}
+
+/** Overlap / rest-gap check for one worker's shift against their others. */
+function shiftConflict(s: Store, shift: Pick<ShiftRow, "id" | "workerId" | "shiftDate" | "startTime" | "endTime">): string | null {
+  for (const o of s.shifts) {
+    if (o.id === shift.id || o.workerId !== shift.workerId || o.shiftDate !== shift.shiftDate) continue;
+    if (shiftsOverlap(o.startTime, o.endTime, shift.startTime, shift.endTime)) {
+      return `Overlaps ${o.title} (${o.startTime}–${o.endTime}) on the same day`;
+    }
+  }
+  return null;
+}
+
+export interface ShiftInput {
+  workerId: number;
+  zoneSlug: string;
+  title: string;
+  shiftDate: string;
+  startTime: string;
+  endTime: string;
+}
+
+export async function createShift(input: ShiftInput): Promise<{ ok: boolean; message: string; id?: number }> {
+  const s = await getStore();
+  const worker = s.workers.find((w) => w.id === input.workerId);
+  if (!worker) return { ok: false, message: "Choose an employee." };
+  if (worker.status === "suspended") return { ok: false, message: `${worker.fullName} is suspended.` };
+  if (!zoneSeeds.some((z) => z.slug === input.zoneSlug)) return { ok: false, message: "Choose a zone." };
+  if (!DATE_RE.test(input.shiftDate)) return { ok: false, message: "Choose a date." };
+  if (!TIME_RE.test(input.startTime) || !TIME_RE.test(input.endTime)) return { ok: false, message: "Use HH:MM times." };
+  const hours = shiftHours(input.startTime, input.endTime);
+  if (hours > 12) return { ok: false, message: "A shift can't be longer than 12 hours." };
+  const draft = { id: -1, workerId: worker.id, shiftDate: input.shiftDate, startTime: input.startTime, endTime: input.endTime };
+  const conflict = shiftConflict(s, draft);
+  const row: ShiftRow = {
+    id: s.nextId.shifts++,
+    workerId: worker.id,
+    zoneSlug: input.zoneSlug,
+    title: input.title.trim().slice(0, 60) || "Shift",
+    shiftDate: input.shiftDate,
+    startTime: input.startTime,
+    endTime: input.endTime,
+    status: conflict ? "conflict" : "scheduled",
+    note: conflict ?? "Awaiting supervisor review",
+    sortIndex: s.shifts.length,
+  };
+  s.shifts.push(row);
+  logAudit(s, "Shift lead", "create", "shift", `#${row.id}`, `${worker.fullName}: ${row.title} ${row.shiftDate} ${row.startTime}–${row.endTime}`);
+  await persistStore(s);
+  return {
+    ok: true,
+    id: row.id,
+    message: conflict
+      ? `Shift added for ${worker.fullName}, but it's flagged: ${conflict}.`
+      : `Shift added for ${worker.fullName} on ${row.shiftDate}.`,
+  };
+}
+
+export async function updateShift(
+  id: number,
+  patch: Partial<ShiftInput>,
+): Promise<{ ok: boolean; message: string }> {
+  const s = await getStore();
+  const shift = s.shifts.find((sh) => sh.id === id);
+  if (!shift) return { ok: false, message: "That shift no longer exists." };
+  const next = { ...shift };
+  if (patch.workerId !== undefined) {
+    const w = s.workers.find((x) => x.id === patch.workerId);
+    if (!w || w.status === "suspended") return { ok: false, message: "Choose an active employee." };
+    next.workerId = w.id;
+  }
+  if (patch.zoneSlug !== undefined) {
+    if (!zoneSeeds.some((z) => z.slug === patch.zoneSlug)) return { ok: false, message: "Choose a zone." };
+    next.zoneSlug = patch.zoneSlug;
+  }
+  if (patch.shiftDate !== undefined) {
+    if (!DATE_RE.test(patch.shiftDate)) return { ok: false, message: "Choose a date." };
+    next.shiftDate = patch.shiftDate;
+  }
+  if (patch.startTime !== undefined || patch.endTime !== undefined) {
+    const st = patch.startTime ?? shift.startTime;
+    const en = patch.endTime ?? shift.endTime;
+    if (!TIME_RE.test(st) || !TIME_RE.test(en)) return { ok: false, message: "Use HH:MM times." };
+    if (shiftHours(st, en) > 12) return { ok: false, message: "A shift can't be longer than 12 hours." };
+    next.startTime = st;
+    next.endTime = en;
+  }
+  if (patch.title !== undefined && patch.title.trim()) next.title = patch.title.trim().slice(0, 60);
+  const conflict = shiftConflict(s, next);
+  next.status = conflict ? "conflict" : "scheduled";
+  next.note = conflict ?? (patch.zoneSlug && patch.zoneSlug !== shift.zoneSlug ? `Moved to ${zoneBySlug(next.zoneSlug).name}` : "Updated — awaiting supervisor review");
+  Object.assign(shift, next);
+  logAudit(s, "Shift lead", "edit", "shift", `#${id}`, `${shift.title} ${shift.shiftDate} ${shift.startTime}–${shift.endTime} · ${zoneBySlug(shift.zoneSlug).name}`);
+  await persistStore(s);
+  return { ok: true, message: conflict ? `Saved, but flagged: ${conflict}.` : "Shift saved. It needs approval again." };
+}
+
+export async function deleteShift(id: number): Promise<{ ok: boolean; message: string }> {
+  const s = await getStore();
+  const idx = s.shifts.findIndex((sh) => sh.id === id);
+  if (idx < 0) return { ok: false, message: "That shift no longer exists." };
+  const [row] = s.shifts.splice(idx, 1);
+  s.swaps = s.swaps.filter((sw) => sw.shiftId !== id);
+  logAudit(s, "Shift lead", "delete", "shift", `#${id}`, `${row.title} ${row.shiftDate} removed`);
+  await persistStore(s);
+  return { ok: true, message: "Shift removed." };
+}
+
+/* ------------------------- Work assignments ------------------------ */
+
+export async function createTask(input: {
+  title: string;
+  zoneSlug: string;
+  assigneeId: number;
+  priority: TaskRow["priority"];
+  dueTime: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const s = await getStore();
+  const title = input.title.trim().replace(/\s+/g, " ");
+  if (title.length < 3) return { ok: false, message: "Describe the task." };
+  const worker = s.workers.find((w) => w.id === input.assigneeId);
+  if (!worker) return { ok: false, message: "Choose who will do it." };
+  if (!zoneSeeds.some((z) => z.slug === input.zoneSlug)) return { ok: false, message: "Choose a zone." };
+  if (!["urgent", "normal", "low"].includes(input.priority)) return { ok: false, message: "Choose a priority." };
+  if (!TIME_RE.test(input.dueTime)) return { ok: false, message: "Use an HH:MM due time." };
+  s.tasks.push({
+    id: s.nextId.tasks++,
+    title: title.slice(0, 140),
+    zoneSlug: input.zoneSlug,
+    assigneeId: worker.id,
+    status: "todo",
+    priority: input.priority,
+    dueTime: input.dueTime,
+  });
+  logAudit(s, "Shift lead", "create", "task", worker.code, `Assigned “${title}” to ${worker.fullName}, due ${input.dueTime}`);
+  await persistStore(s);
+  return { ok: true, message: `Task assigned to ${worker.fullName}.` };
+}
+
+export async function deleteTask(id: number): Promise<{ ok: boolean; message: string }> {
+  const s = await getStore();
+  const idx = s.tasks.findIndex((t) => t.id === id);
+  if (idx < 0) return { ok: false, message: "That task no longer exists." };
+  const [t] = s.tasks.splice(idx, 1);
+  logAudit(s, "Shift lead", "delete", "task", `#${id}`, `Removed “${t.title}”`);
+  await persistStore(s);
+  return { ok: true, message: "Task removed." };
 }
 
 export async function approveAllPending(): Promise<{
@@ -1161,6 +1378,7 @@ export async function createWorker(input: {
     certifications: [],
     certExpiry: "",
     joinedAt: new Date().toISOString(),
+    rfidUid: "",
   };
   s.workers.push(worker);
   logAudit(s, "Admin", "create", "worker", nextCode, `${fullName} onboarded · ${input.role} · ${input.zoneSlug}`);
@@ -1508,6 +1726,7 @@ export async function importWorkers(
       certifications: [],
       certExpiry: "",
       joinedAt: new Date().toISOString(),
+      rfidUid: "",
     };
     accepted.push(worker);
     codes.push(code);
@@ -1742,6 +1961,7 @@ export async function reviewRegistration(
       certifications: reg.certifications,
       certExpiry: "",
       joinedAt: new Date().toISOString(),
+      rfidUid: "",
     };
     s.workers.push(worker);
     reg.status = "approved";
@@ -1864,14 +2084,17 @@ export const RESORT_META = RESORT;
 /* Gate pass scanning (ported from the PUP Bataan capstone)            */
 /* ------------------------------------------------------------------ */
 
+export const GATES = [
+  { code: "GATE-01", name: "Main entrance barrier", direction: "entry" as const },
+  { code: "GATE-02", name: "Main exit barrier", direction: "exit" as const },
+];
 export const GATE_FOR = { entry: "GATE-01", exit: "GATE-02" } as const;
-const GATE_SCAN_COOLDOWN_MS = 3_500;
 
 export interface GateScanInput {
   credential: string;
   gateCode?: string;
   direction?: "auto" | "entry" | "exit";
-  source?: "camera" | "usb_gun" | "manual";
+  source?: "camera" | "usb_gun" | "manual" | "device";
 }
 
 export interface GateScanResult {
@@ -1882,166 +2105,264 @@ export interface GateScanResult {
   reason: string;
   direction?: "entry" | "exit";
   gateCode?: string;
-  worker?: { id: number; code: string; fullName: string; role: string };
+  worker?: { id: number; code: string; fullName: string; role: string; department: string };
   vehicle?: { id: number; plateNumber: string; vehicleType: string };
   message: string;
+  scannedAt?: string;
+  logId?: number;
+}
+
+/** Given name without honorifics ("Mang Berto Dimaculangan" → "Berto"). */
+function firstName(full: string): string {
+  const parts = full.split(/\s+/).filter(Boolean);
+  const honorific = /^(mang|aling|ate|kuya|manang|manong|tita|tito|lola|lolo|sir|ma'am)$/i;
+  return (honorific.test(parts[0] ?? "") && parts[1] ? parts[1] : parts[0]) ?? full;
 }
 
 function normalizeCredential(raw: string): string {
   return String(raw ?? "").replace(/[\u0000-\u001F\u007F]/g, "").trim().toUpperCase();
 }
 
+function plateKey(plate: string): string {
+  return plate.replace(/[\s-]/g, "").toUpperCase();
+}
+
+type Resolution =
+  | { kind: "worker"; worker: Worker; vehicle: VehicleRow | null; credentialType: string }
+  | { kind: "suspended"; worker: Worker; credentialType: string }
+  | { kind: "revoked_vehicle"; vehicle: VehicleRow; credentialType: string }
+  | { kind: "orphan_vehicle"; vehicle: VehicleRow; credentialType: string }
+  | { kind: "unknown"; credentialType: string };
+
 /**
- * Resolve a scanned credential to a worker. Order mirrors the capstone:
- * badge code / structured QR / RFID → worker.code, then plate → vehicle.
+ * Resolve a scanned value. Order mirrors the capstone: RFID UID → badge code
+ * / structured QR → vehicle plate → bare numeric code.
  */
-function resolveCredential(
-  s: Store,
-  credential: string,
-): {
-  worker: Worker | null;
-  vehicle: VehicleRow | null;
-  credentialType: string;
-} {
-  const parsed = parseQrCredential(credential);
+function resolveCredential(s: Store, credential: string): Resolution {
   const norm = normalizeCredential(credential);
+  const byWorker = (w: Worker | undefined, type: string, vehicle: VehicleRow | null = null): Resolution | null => {
+    if (!w) return null;
+    if (w.status === "suspended") return { kind: "suspended", worker: w, credentialType: type };
+    return { kind: "worker", worker: w, vehicle, credentialType: type };
+  };
 
+  // 1. RFID card UID assigned on the 201 file
+  const uid = norm.replace(/^RFID[:\-\s]*/, "").replace(/[\s:]/g, "");
+  if (uid.length >= 6) {
+    const hit = byWorker(
+      s.workers.find((w) => w.rfidUid && w.rfidUid.toUpperCase() === uid),
+      "rfid",
+    );
+    if (hit) return hit;
+  }
+
+  // 2. Badge QR / barcode / RFID payloads (IS:AV-1001:..., CREMS:, RFID-AV-1007)
+  const parsed = parseQrCredential(credential);
   if (parsed) {
-    const worker = s.workers.find(
-      (w) => w.code.toUpperCase() === parsed.code.toUpperCase() && w.status === "active",
+    const hit = byWorker(
+      s.workers.find((w) => w.code.toUpperCase() === parsed.code.toUpperCase()),
+      parsed.kind === "manual" ? "barcode" : parsed.kind,
     );
-    if (worker) return { worker, vehicle: null, credentialType: parsed.kind };
+    if (hit) return hit;
   }
 
-  // Plate number lookup (e.g. "NCR-4821", "ABC 1234")
-  const plateNorm = norm.replace(/[\s-]/g, "");
-  const vehicle = s.vehicles.find(
-    (v) => v.isActive && v.plateNumber.replace(/[\s-]/g, "").toUpperCase() === plateNorm,
-  );
+  // 3. Vehicle plate (e.g. "NCR-4821", "ABC 1234")
+  const pk = plateKey(norm);
+  const vehicle = s.vehicles.find((v) => plateKey(v.plateNumber) === pk);
   if (vehicle) {
-    const worker = s.workers.find((w) => w.id === vehicle.workerId && w.status === "active") ?? null;
-    return { worker, vehicle, credentialType: "plate" };
+    if (!vehicle.isActive) return { kind: "revoked_vehicle", vehicle, credentialType: "plate" };
+    const owner = s.workers.find((w) => w.id === vehicle.workerId);
+    const hit = byWorker(owner, "plate", vehicle);
+    if (hit) return hit;
+    return { kind: "orphan_vehicle", vehicle, credentialType: "plate" };
   }
 
-  // Bare worker code without AV- prefix ("1001")
-  const bare = norm.match(/^(?:AV-)?(\d{3,6})$/);
+  // 4. Bare worker number without the AV- prefix ("1001")
+  const bare = norm.match(/^(?:AV-?)?(\d{3,6})$/);
   if (bare) {
-    const worker = s.workers.find(
-      (w) => w.code.toUpperCase() === `AV-${bare[1]}` && w.status === "active",
+    const hit = byWorker(
+      s.workers.find((w) => w.code.toUpperCase() === `AV-${bare[1]}`),
+      "barcode",
     );
-    if (worker) return { worker, vehicle: null, credentialType: "barcode" };
+    if (hit) return hit;
   }
 
-  return { worker: null, vehicle: null, credentialType: "unknown" };
+  return { kind: "unknown", credentialType: "unknown" };
 }
 
 function lastAllowedLog(s: Store, workerId: number): AccessLogRow | null {
-  return (
-    s.accessLogs.find((l) => l.workerId === workerId && l.result === "allowed") ?? null
-  );
+  let best: AccessLogRow | null = null;
+  for (const l of s.accessLogs) {
+    if (l.workerId !== workerId || l.result !== "allowed") continue;
+    if (!best || l.scannedAt > best.scannedAt) best = l;
+  }
+  return best;
 }
 
 /** Current on-site presence derived from the latest allowed scan. */
 export function gatePresence(s: Store, workerId: number): "inside" | "outside" {
-  const last = lastAllowedLog(s, workerId);
-  return last?.direction === "entry" ? "inside" : "outside";
+  return lastAllowedLog(s, workerId)?.direction === "entry" ? "inside" : "outside";
+}
+
+// Per person+gate cooldown, kept outside the persisted store.
+const gateCooldown = new Map<string, number>();
+
+function pushLog(s: Store, row: Omit<AccessLogRow, "id" | "scannedAt">): AccessLogRow {
+  const log: AccessLogRow = { id: s.nextId.accessLogs++, scannedAt: new Date().toISOString(), ...row };
+  s.accessLogs.unshift(log);
+  if (s.accessLogs.length > 20_000) s.accessLogs.length = 20_000;
+  return log;
+}
+
+function workerSummary(w: Worker) {
+  return { id: w.id, code: w.code, fullName: w.fullName, role: w.role, department: w.department };
 }
 
 /**
- * Process a gate scan — ported from the capstone's process_gate_scan:
- * credential → person, auto entry/exit direction, 3.5s duplicate cooldown,
- * 10s anti-double-toggle, access log write.
+ * Process a gate scan — the capstone's process_gate_scan: credential →
+ * person, auto entry/exit direction, duplicate cooldown, anti double-toggle,
+ * access log write and a barrier OPEN / KEEP_CLOSED decision.
  */
 export async function processGateScan(input: GateScanInput): Promise<GateScanResult> {
   const s = await getStore();
+  const policy = s.settings;
   const credential = normalizeCredential(input.credential);
   const now = Date.now();
+  const source = input.source ?? "manual";
 
-  if (!credential) {
-    return { ok: false, allowed: false, action: "KEEP_CLOSED", result: "denied", reason: "EMPTY_CREDENTIAL", message: "No credential scanned." };
+  if (!credential || credential.length > 128) {
+    return {
+      ok: false, allowed: false, action: "KEEP_CLOSED", result: "denied",
+      reason: "EMPTY_CREDENTIAL", message: "Nothing was scanned. Scan the badge or plate again.",
+    };
   }
 
-  const { worker, vehicle, credentialType } = resolveCredential(s, credential);
+  const res = resolveCredential(s, credential);
+  const requestedDir = input.direction === "exit" ? "exit" : "entry";
+  const deniedGate = input.gateCode ?? GATE_FOR[requestedDir];
 
-  const deny = (reason: string, message: string): GateScanResult => {
-    s.accessLogs.unshift({
-      id: s.nextId.accessLogs++,
-      workerId: worker?.id ?? 0,
-      gateCode: input.gateCode ?? GATE_FOR.entry,
-      direction: input.direction === "exit" ? "exit" : "entry",
-      credentialType,
+  const deny = async (
+    reason: string,
+    message: string,
+    extra: Partial<GateScanResult> = {},
+    workerId = 0,
+    vehicleId: number | null = null,
+  ): Promise<GateScanResult> => {
+    const log = pushLog(s, {
+      workerId,
+      gateCode: deniedGate,
+      direction: requestedDir,
+      credentialType: res.credentialType,
       credentialValue: credential.slice(0, 64),
       result: "denied",
       reason,
-      scannedAt: new Date().toISOString(),
+      vehicleId,
+      source,
     });
-    void persistStore(s);
-    return { ok: false, allowed: false, action: "KEEP_CLOSED", result: "denied", reason, message };
+    await persistStore(s);
+    return {
+      ok: false, allowed: false, action: "KEEP_CLOSED", result: "denied", reason, message,
+      gateCode: deniedGate, direction: requestedDir, scannedAt: log.scannedAt, logId: log.id, ...extra,
+    };
   };
 
-  if (!worker) {
+  if (res.kind === "unknown") {
+    return deny("UNKNOWN_CREDENTIAL", `${credential.slice(0, 24)} isn't registered to any employee or vehicle.`);
+  }
+  if (res.kind === "suspended") {
     return deny(
-      vehicle ? "VEHICLE_WITHOUT_STAFF" : "UNKNOWN_CREDENTIAL",
-      vehicle
-        ? `Plate ${vehicle.plateNumber} is registered but not linked to active staff.`
-        : "Credential not recognized — not in the employee registry.",
+      "SUSPENDED",
+      `${res.worker.fullName}'s gate pass is suspended. Send them to the operations desk.`,
+      { worker: workerSummary(res.worker) },
+      res.worker.id,
+    );
+  }
+  if (res.kind === "revoked_vehicle") {
+    return deny(
+      "VEHICLE_REVOKED",
+      `Vehicle pass ${res.vehicle.plateNumber} has been revoked.`,
+      { vehicle: { id: res.vehicle.id, plateNumber: res.vehicle.plateNumber, vehicleType: res.vehicle.vehicleType } },
+      res.vehicle.workerId,
+      res.vehicle.id,
+    );
+  }
+  if (res.kind === "orphan_vehicle") {
+    return deny(
+      "VEHICLE_WITHOUT_STAFF",
+      `Plate ${res.vehicle.plateNumber} is registered but not linked to an active employee.`,
+      {},
+      0,
+      res.vehicle.id,
     );
   }
 
-  // Direction resolution: explicit or auto (last allowed scan flips it)
+  const { worker, vehicle, credentialType } = res;
+  const vehicleInfo = vehicle
+    ? { id: vehicle.id, plateNumber: vehicle.plateNumber, vehicleType: vehicle.vehicleType }
+    : undefined;
+
+  // Direction: explicit, or auto (last allowed scan flips it)
   let direction: "entry" | "exit";
+  const last = lastAllowedLog(s, worker.id);
   if (input.direction === "entry" || input.direction === "exit") {
     direction = input.direction;
   } else {
-    const last = lastAllowedLog(s, worker.id);
-    const inside = last ? last.direction === "entry" : false;
-    const tooSoon =
-      last != null &&
-      now - new Date(last.scannedAt).getTime() < AUTO_TOGGLE_MIN_MS;
-    if (tooSoon) {
+    const inside = last?.direction === "entry";
+    const toggleMs = policy.autoToggleMinSec * 1000;
+    if (last && toggleMs > 0 && now - new Date(last.scannedAt).getTime() < toggleMs) {
       return {
-        ok: false,
-        allowed: false,
-        action: "KEEP_CLOSED",
-        result: "duplicate",
+        ok: false, allowed: false, action: "KEEP_CLOSED", result: "duplicate",
         reason: "AUTO_TOGGLE_TOO_SOON",
-        direction: inside ? "exit" : "entry",
-        gateCode: GATE_FOR[inside ? "exit" : "entry"],
-        worker: { id: worker.id, code: worker.code, fullName: worker.fullName, role: worker.role },
-        vehicle: vehicle ? { id: vehicle.id, plateNumber: vehicle.plateNumber, vehicleType: vehicle.vehicleType } : undefined,
-        message: `${worker.fullName.split(" ")[0]} scanned moments ago — please wait before re-scanning.`,
+        direction: inside ? "entry" : "exit",
+        gateCode: last.gateCode,
+        worker: workerSummary(worker),
+        vehicle: vehicleInfo,
+        message: `${firstName(worker.fullName)} was just scanned. Wait ${policy.autoToggleMinSec} s before scanning again.`,
       };
     }
     direction = inside ? "exit" : "entry";
   }
-
   const gateCode = input.gateCode ?? GATE_FOR[direction];
 
-  // Duplicate cooldown — same worker + gate within 3.5 s
-  const dedupeKey = `gate:${worker.id}:${gateCode}`;
-  if (s.punchCache.isDuplicate(dedupeKey, now)) {
-    s.accessLogs.unshift({
-      id: s.nextId.accessLogs++,
-      workerId: worker.id,
-      gateCode,
-      direction,
-      credentialType,
-      credentialValue: credential.slice(0, 64),
-      result: "duplicate",
-      reason: "DUPLICATE_SCAN_COOLDOWN",
-      scannedAt: new Date().toISOString(),
-    });
-    void persistStore(s);
+  // Duplicate cooldown — same person + gate inside the policy window
+  const key = `${worker.id}:${gateCode}`;
+  const seen = gateCooldown.get(key);
+  if (seen && now - seen < policy.duplicateCooldownSec * 1000) {
     return {
       ok: false, allowed: false, action: "KEEP_CLOSED", result: "duplicate",
       reason: "DUPLICATE_SCAN_COOLDOWN", direction, gateCode,
-      worker: { id: worker.id, code: worker.code, fullName: worker.fullName, role: worker.role },
-      message: "Duplicate scan ignored — please wait a moment.",
+      worker: workerSummary(worker), vehicle: vehicleInfo,
+      message: "Same pass scanned twice. The first scan already counted.",
     };
   }
+  gateCooldown.set(key, now);
+  if (gateCooldown.size > 5000) gateCooldown.clear();
 
-  s.accessLogs.unshift({
-    id: s.nextId.accessLogs++,
+  if (worker.status === "on_leave" && direction === "entry") {
+    return deny(
+      "ON_LEAVE",
+      `${worker.fullName} is on approved leave today.`,
+      { worker: workerSummary(worker), direction, gateCode },
+      worker.id,
+      vehicle?.id ?? null,
+    );
+  }
+
+  if (policy.denyOffShiftEntry && direction === "entry") {
+    const today = isoDate(new Date());
+    const hasShift = s.shifts.some((sh) => sh.workerId === worker.id && sh.shiftDate === today);
+    if (!hasShift) {
+      return deny(
+        "NO_SHIFT_TODAY",
+        `${worker.fullName} has no shift today. A supervisor can let them in with a manual override.`,
+        { worker: workerSummary(worker), direction, gateCode },
+        worker.id,
+        vehicle?.id ?? null,
+      );
+    }
+  }
+
+  const log = pushLog(s, {
     workerId: worker.id,
     gateCode,
     direction,
@@ -2049,19 +2370,21 @@ export async function processGateScan(input: GateScanInput): Promise<GateScanRes
     credentialValue: credential.slice(0, 64),
     result: "allowed",
     reason: "",
-    scannedAt: new Date().toISOString(),
+    vehicleId: vehicle?.id ?? null,
+    source,
   });
+  const attendanceNote = syncAttendanceFromGate(s, worker, direction, credentialType);
   logAudit(
     s,
-    "Gate Scanner",
+    "Gate scanner",
     "punch",
     "gate_scan",
     worker.code,
-    `${worker.fullName} ${direction === "entry" ? "entered" : "exited"} via ${gateCode} (${credentialType})`,
+    `${worker.fullName} ${direction === "entry" ? "entered" : "left"} through ${gateCode} (${credentialType}${vehicle ? ` · ${vehicle.plateNumber}` : ""})`,
   );
   await persistStore(s);
 
-  const first = worker.fullName.split(" ")[0];
+  const first = firstName(worker.fullName);
   return {
     ok: true,
     allowed: true,
@@ -2070,28 +2393,158 @@ export async function processGateScan(input: GateScanInput): Promise<GateScanRes
     reason: "ALLOWED",
     direction,
     gateCode,
-    worker: { id: worker.id, code: worker.code, fullName: worker.fullName, role: worker.role },
-    vehicle: vehicle ? { id: vehicle.id, plateNumber: vehicle.plateNumber, vehicleType: vehicle.vehicleType } : undefined,
+    worker: workerSummary(worker),
+    vehicle: vehicleInfo,
+    scannedAt: log.scannedAt,
+    logId: log.id,
     message:
       direction === "entry"
-        ? `Maligayangpaged! ${first} — entry granted at ${gateCode}.`
-        : `Salamat, ${first} — exit granted at ${gateCode}.`,
+        ? `Maligayang pagdating, ${first}. Entry granted at ${gateCode}.${attendanceNote}`
+        : `Ingat pauwi, ${first}. Exit granted at ${gateCode}.${attendanceNote}`,
   };
 }
+
+
+/**
+ * Gate ⇄ attendance link: an allowed entry scan opens today's attendance
+ * record (clock-in, late after the 10-minute grace), an allowed exit scan
+ * closes it (clock-out with hours and overtime). Returns a short note for
+ * the scan message, or "" when nothing changed.
+ */
+function syncAttendanceFromGate(
+  s: Store,
+  worker: Worker,
+  direction: "entry" | "exit",
+  credentialType: string,
+): string {
+  const now = new Date();
+  const open = s.attendance
+    .filter((a) => a.workerId === worker.id && a.clockOutAt === null && a.status !== "absent" && a.status !== "on_leave")
+    .sort((a, b) => b.clockInAt.localeCompare(a.clockInAt))[0];
+
+  if (direction === "entry") {
+    if (open && isoDate(new Date(open.clockInAt)) === isoDate(now)) return "";
+    const today = isoDate(now);
+    const shift = s.shifts.find((sh) => sh.workerId === worker.id && sh.shiftDate === today);
+    let late = false;
+    if (shift) {
+      const [sh, sm] = shift.startTime.split(":").map(Number);
+      const ph = phNow();
+      late = ph.getUTCHours() * 60 + ph.getUTCMinutes() > sh * 60 + (sm || 0) + 10;
+    }
+    const center = zoneCenter(worker.zoneSlug);
+    s.attendance.push({
+      id: s.nextId.attendance++,
+      workerId: worker.id,
+      zoneSlug: worker.zoneSlug,
+      clockInAt: now.toISOString(),
+      clockOutAt: null,
+      status: late ? "late" : "present",
+      hours: 0,
+      breakMinutes: 60,
+      otApproved: false,
+      latitude: center.lat,
+      longitude: center.lng,
+      withinGeofence: true,
+      method: credentialType === "rfid" ? "rfid" : "qr",
+      note: "Clocked in at the gate",
+    });
+    return late ? " Clocked in late." : " Clocked in.";
+  }
+
+  if (!open) return "";
+  const hours = round(Math.max(0.1, (now.getTime() - new Date(open.clockInAt).getTime()) / 3_600_000), 2);
+  open.clockOutAt = now.toISOString();
+  open.hours = hours;
+  open.status = open.status === "late" ? "late" : hours > 8.5 ? "overtime" : "present";
+  return ` Clocked out after ${hours.toFixed(1)} h.`;
+}
+
+/* --------------------------- Access logs -------------------------- */
 
 export interface AccessLogView extends AccessLogRow {
   workerName: string;
   workerCode: string;
+  department: string;
+  plateNumber: string | null;
+  vehicleType: string | null;
 }
 
-export async function listAccessLogs(limit = 100): Promise<AccessLogView[]> {
+export interface AccessLogQuery {
+  limit?: number;
+  direction?: "entry" | "exit" | null;
+  result?: "allowed" | "denied" | "duplicate" | "flagged" | null;
+  range?: "today" | "7d" | "30d" | "all";
+  q?: string;
+}
+
+function rangeStart(range: AccessLogQuery["range"]): string | null {
+  if (!range || range === "all") return null;
+  if (range === "today") return phAt(new Date(), 0, 0).toISOString();
+  const days = range === "7d" ? 7 : 30;
+  return new Date(Date.now() - days * 86_400_000).toISOString();
+}
+
+export async function listAccessLogs(
+  query: number | AccessLogQuery = 100,
+): Promise<{ logs: AccessLogView[]; total: number }> {
+  const q: AccessLogQuery = typeof query === "number" ? { limit: query } : query;
   const s = await getStore();
   const byId = new Map(s.workers.map((w) => [w.id, w]));
-  return s.accessLogs.slice(0, limit).map((l) => ({
-    ...l,
-    workerName: byId.get(l.workerId)?.fullName ?? "Unknown",
-    workerCode: byId.get(l.workerId)?.code ?? "—",
-  }));
+  const vById = new Map(s.vehicles.map((v) => [v.id, v]));
+  const vByPlate = new Map(s.vehicles.map((v) => [plateKey(v.plateNumber), v]));
+  const since = rangeStart(q.range);
+  const needle = (q.q ?? "").trim().toLowerCase();
+
+  const view = (l: AccessLogRow): AccessLogView => {
+    const w = byId.get(l.workerId);
+    const v =
+      (l.vehicleId ? vById.get(l.vehicleId) : undefined) ??
+      (l.credentialType === "plate" ? vByPlate.get(plateKey(l.credentialValue)) : undefined);
+    return {
+      ...l,
+      workerName: w?.fullName ?? (l.workerId ? "Unknown" : "Unregistered"),
+      workerCode: w?.code ?? "—",
+      department: w?.department ?? "",
+      plateNumber: v?.plateNumber ?? (l.credentialType === "plate" ? l.credentialValue : null),
+      vehicleType: v?.vehicleType ?? null,
+    };
+  };
+
+  const filtered: AccessLogView[] = [];
+  for (const l of s.accessLogs) {
+    if (since && l.scannedAt < since) continue;
+    if (q.direction && l.direction !== q.direction) continue;
+    if (q.result === "flagged" ? l.result === "allowed" : q.result && l.result !== q.result) continue;
+    const v = view(l);
+    if (needle) {
+      const hay = `${v.workerName} ${v.workerCode} ${v.plateNumber ?? ""} ${v.credentialValue} ${v.department} ${v.gateCode}`.toLowerCase();
+      if (!hay.includes(needle)) continue;
+    }
+    filtered.push(v);
+  }
+  filtered.sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
+  const limit = Math.min(5000, Math.max(1, q.limit ?? 100));
+  return { logs: filtered.slice(0, limit), total: filtered.length };
+}
+
+export async function deleteAccessLog(id: number): Promise<{ ok: boolean; message: string }> {
+  const s = await getStore();
+  const idx = s.accessLogs.findIndex((l) => l.id === id);
+  if (idx < 0) return { ok: false, message: "That log entry no longer exists." };
+  const [row] = s.accessLogs.splice(idx, 1);
+  logAudit(s, "Admin", "delete", "access_log", String(id), `Deleted ${row.result} ${row.direction} scan of ${row.credentialValue} at ${row.gateCode}`);
+  await persistStore(s);
+  return { ok: true, message: "Log entry deleted." };
+}
+
+export async function clearAccessLogs(): Promise<{ ok: boolean; message: string; removed: number }> {
+  const s = await getStore();
+  const removed = s.accessLogs.length;
+  s.accessLogs = [];
+  logAudit(s, "Admin", "delete", "access_log", "all", `Purged ${removed} access log entries`);
+  await persistStore(s);
+  return { ok: true, message: `Cleared ${removed} log entries.`, removed };
 }
 
 export interface GatePresenceRow {
@@ -2100,6 +2553,7 @@ export interface GatePresenceRow {
   workerCode: string;
   zoneSlug: string;
   role: string;
+  department: string;
   status: "inside" | "outside";
   lastScanAt: string | null;
   lastDirection: "entry" | "exit" | null;
@@ -2108,7 +2562,7 @@ export interface GatePresenceRow {
 export async function listGatePresence(): Promise<GatePresenceRow[]> {
   const s = await getStore();
   return s.workers
-    .filter((w) => w.status === "active")
+    .filter((w) => w.status !== "suspended")
     .map((w) => {
       const last = lastAllowedLog(s, w.id);
       return {
@@ -2117,11 +2571,198 @@ export async function listGatePresence(): Promise<GatePresenceRow[]> {
         workerCode: w.code,
         zoneSlug: w.zoneSlug,
         role: w.role,
-        status: gatePresence(s, w.id),
+        department: w.department,
+        status: last?.direction === "entry" ? ("inside" as const) : ("outside" as const),
         lastScanAt: last?.scannedAt ?? null,
         lastDirection: last?.direction ?? null,
       };
     });
+}
+
+/* --------------------------- Gate stats --------------------------- */
+
+export interface GateStats {
+  period: "today" | "7d" | "30d";
+  totals: { scans: number; entries: number; exits: number; denied: number; duplicates: number };
+  insideNow: number;
+  registeredStaff: number;
+  activeVehicles: number;
+  hourly: { hour: number; entries: number; exits: number }[];
+  daily: { date: string; entries: number; exits: number; denied: number }[];
+  peakHour: { hour: number; scans: number } | null;
+  byGate: { gateCode: string; allowed: number; denied: number }[];
+  byCredential: { type: string; count: number }[];
+  deniedReasons: { reason: string; count: number }[];
+}
+
+export async function getGateStats(period: GateStats["period"] = "today"): Promise<GateStats> {
+  const s = await getStore();
+  const since = rangeStart(period)!;
+  const rows = s.accessLogs.filter((l) => l.scannedAt >= since);
+  const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, entries: 0, exits: 0 }));
+  const daily = new Map<string, { date: string; entries: number; exits: number; denied: number }>();
+  const days = period === "today" ? 1 : period === "7d" ? 7 : 30;
+  for (let d = days - 1; d >= 0; d--) {
+    const date = isoDate(new Date(Date.now() - d * 86_400_000));
+    daily.set(date, { date, entries: 0, exits: 0, denied: 0 });
+  }
+  const byGate = new Map<string, { gateCode: string; allowed: number; denied: number }>();
+  const byCred = new Map<string, number>();
+  const reasons = new Map<string, number>();
+  const totals = { scans: rows.length, entries: 0, exits: 0, denied: 0, duplicates: 0 };
+
+  for (const l of rows) {
+    const g = byGate.get(l.gateCode) ?? { gateCode: l.gateCode, allowed: 0, denied: 0 };
+    byGate.set(l.gateCode, g);
+    const day = daily.get(isoDate(new Date(l.scannedAt)));
+    if (l.result === "allowed") {
+      g.allowed++;
+      const ph = new Date(new Date(l.scannedAt).getTime() + 8 * 3_600_000);
+      const h = hourly[ph.getUTCHours()];
+      if (l.direction === "entry") {
+        totals.entries++;
+        h.entries++;
+        if (day) day.entries++;
+      } else {
+        totals.exits++;
+        h.exits++;
+        if (day) day.exits++;
+      }
+      byCred.set(l.credentialType, (byCred.get(l.credentialType) ?? 0) + 1);
+    } else {
+      g.denied++;
+      if (l.result === "duplicate") totals.duplicates++;
+      else {
+        totals.denied++;
+        if (day) day.denied++;
+        reasons.set(l.reason, (reasons.get(l.reason) ?? 0) + 1);
+      }
+    }
+  }
+
+  const peak = hourly.reduce<{ hour: number; scans: number } | null>((best, h) => {
+    const n = h.entries + h.exits;
+    return n > 0 && (!best || n > best.scans) ? { hour: h.hour, scans: n } : best;
+  }, null);
+
+  const insideNow = s.workers.filter((w) => gatePresence(s, w.id) === "inside").length;
+
+  return {
+    period,
+    totals,
+    insideNow,
+    registeredStaff: s.workers.filter((w) => w.status !== "suspended").length,
+    activeVehicles: s.vehicles.filter((v) => v.isActive).length,
+    hourly,
+    daily: [...daily.values()],
+    peakHour: peak,
+    byGate: GATES.map((g) => byGate.get(g.code) ?? { gateCode: g.code, allowed: 0, denied: 0 }),
+    byCredential: [...byCred.entries()].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count),
+    deniedReasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+  };
+}
+
+/* ------------------------ Manual barrier ops ---------------------- */
+
+export interface GateStatus {
+  gateCode: string;
+  name: string;
+  direction: "entry" | "exit";
+  state: "closed" | "open" | "held_open";
+  lastEvent: string | null;
+  lastEventAt: string | null;
+  deviceSeenAt: string | null;
+}
+
+const deviceHeartbeats = new Map<string, string>();
+
+export function recordDeviceHeartbeat(gateCode: string) {
+  deviceHeartbeats.set(gateCode, new Date().toISOString());
+}
+
+export async function getGateStatus(): Promise<{ gates: GateStatus[]; actions: GateActionRow[] }> {
+  const s = await getStore();
+  const now = Date.now();
+  const pulse = s.settings.relayPulseMs;
+  const gates = GATES.map((g): GateStatus => {
+    const lastAction = s.gateActions.find((a) => a.gateCode === g.code) ?? null;
+    const lastScan = s.accessLogs.find((l) => l.gateCode === g.code) ?? null;
+    let state: GateStatus["state"] = "closed";
+    if (lastAction?.action === "hold_open") state = "held_open";
+    const recentOpen = (iso: string | undefined) => iso && now - new Date(iso).getTime() < Math.max(pulse, 1500);
+    if (state === "closed") {
+      if (lastAction?.action === "open" && recentOpen(lastAction.createdAt)) state = "open";
+      if (lastScan?.result === "allowed" && recentOpen(lastScan.scannedAt)) state = "open";
+    }
+    const scanIsNewer = lastScan && (!lastAction || lastScan.scannedAt > lastAction.createdAt);
+    return {
+      gateCode: g.code,
+      name: g.name,
+      direction: g.direction,
+      state,
+      lastEvent: scanIsNewer
+        ? `${lastScan.result === "allowed" ? "last let through" : "last refused"} ${lastScan.credentialValue}`
+        : lastAction
+          ? `${lastAction.action === "hold_open" ? "by" : lastAction.action === "open" ? "last opened by hand by" : "closed by"} ${lastAction.actor}`
+          : null,
+      lastEventAt: scanIsNewer ? lastScan.scannedAt : (lastAction?.createdAt ?? null),
+      deviceSeenAt: deviceHeartbeats.get(g.code) ?? null,
+    };
+  });
+  return { gates, actions: s.gateActions.slice(0, 50) };
+}
+
+export async function recordGateAction(input: {
+  gateCode: string;
+  action: GateActionRow["action"];
+  reason: string;
+  actor: string;
+}): Promise<{ ok: boolean; message: string; action?: GateActionRow }> {
+  const s = await getStore();
+  if (!GATES.some((g) => g.code === input.gateCode)) {
+    return { ok: false, message: "Choose GATE-01 or GATE-02." };
+  }
+  if (!["open", "hold_open", "close"].includes(input.action)) {
+    return { ok: false, message: "Unknown barrier action." };
+  }
+  const reason = input.reason.trim().replace(/\s+/g, " ").slice(0, 300);
+  if (input.action !== "close" && !s.settings.allowManualOverride) {
+    return { ok: false, message: "Manual overrides are turned off in the system policy." };
+  }
+  if (input.action !== "close" && s.settings.requireOverrideReason && reason.length < 5) {
+    return { ok: false, message: "Write the reason for opening the barrier (at least 5 characters)." };
+  }
+  const row: GateActionRow = {
+    id: s.nextId.gateActions++,
+    gateCode: input.gateCode,
+    action: input.action,
+    reason: reason || "—",
+    actor: input.actor,
+    createdAt: new Date().toISOString(),
+  };
+  s.gateActions.unshift(row);
+  if (s.gateActions.length > 2000) s.gateActions.length = 2000;
+  logAudit(
+    s,
+    input.actor,
+    "gate_override",
+    "gate",
+    input.gateCode,
+    `${input.action === "open" ? "Opened" : input.action === "hold_open" ? "Held open" : "Closed"} ${input.gateCode} manually — ${row.reason}`,
+  );
+  await persistStore(s);
+  const verb = input.action === "open" ? "opened" : input.action === "hold_open" ? "held open" : "closed";
+  return { ok: true, message: `${input.gateCode} ${verb}. Logged to the audit trail.`, action: row };
+}
+
+/** Commands for gate hardware polling since a given action id. */
+export async function pendingGateCommands(gateCode: string, afterId: number) {
+  const s = await getStore();
+  recordDeviceHeartbeat(gateCode);
+  return s.gateActions
+    .filter((a) => a.gateCode === gateCode && a.id > afterId)
+    .sort((a, b) => a.id - b.id)
+    .map((a) => ({ id: a.id, action: a.action, pulseMs: s.settings.relayPulseMs, createdAt: a.createdAt }));
 }
 
 /* ------------------------- Vehicle passes ------------------------- */
@@ -2129,17 +2770,29 @@ export async function listGatePresence(): Promise<GatePresenceRow[]> {
 export interface VehicleView extends VehicleRow {
   workerName: string;
   workerCode: string;
+  department: string;
+  lastSeenAt: string | null;
 }
 
 export async function listVehicles(): Promise<VehicleView[]> {
   const s = await getStore();
   const byId = new Map(s.workers.map((w) => [w.id, w]));
-  return s.vehicles.map((v) => ({
-    ...v,
-    workerName: byId.get(v.workerId)?.fullName ?? "Unknown",
-    workerCode: byId.get(v.workerId)?.code ?? "—",
-  }));
+  const lastSeen = new Map<number, string>();
+  for (const l of s.accessLogs) {
+    if (l.vehicleId && l.result === "allowed" && !lastSeen.has(l.vehicleId)) lastSeen.set(l.vehicleId, l.scannedAt);
+  }
+  return s.vehicles
+    .map((v) => ({
+      ...v,
+      workerName: byId.get(v.workerId)?.fullName ?? "Unassigned",
+      workerCode: byId.get(v.workerId)?.code ?? "—",
+      department: byId.get(v.workerId)?.department ?? "",
+      lastSeenAt: lastSeen.get(v.id) ?? null,
+    }))
+    .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.plateNumber.localeCompare(b.plateNumber));
 }
+
+const VEHICLE_TYPES: VehicleRow["vehicleType"][] = ["motorcycle", "car", "service_truck", "boat"];
 
 export async function createVehicle(input: {
   workerId: number;
@@ -2149,56 +2802,215 @@ export async function createVehicle(input: {
 }): Promise<{ ok: boolean; message: string }> {
   const s = await getStore();
   const worker = s.workers.find((w) => w.id === input.workerId);
-  if (!worker) return { ok: false, message: "Worker not found." };
-  const plate = normalizeCredential(input.plateNumber);
-  if (!plate) return { ok: false, message: "Plate number is required." };
-  if (
-    s.vehicles.some(
-      (v) =>
-        v.isActive &&
-        v.plateNumber.replace(/[\s-]/g, "").toUpperCase() ===
-          plate.replace(/[\s-]/g, ""),
-    )
-  ) {
-    return { ok: false, message: "That plate number is already registered." };
+  if (!worker) return { ok: false, message: "Choose the employee who owns the vehicle." };
+  if (!VEHICLE_TYPES.includes(input.vehicleType)) return { ok: false, message: "Choose a vehicle type." };
+  const plate = normalizeCredential(input.plateNumber).replace(/\s+/g, " ");
+  if (!/^[A-Z0-9][A-Z0-9 -]{1,14}[A-Z0-9]$/.test(plate)) {
+    return { ok: false, message: "Enter a plate like NCR-4821 or ABC 1234." };
   }
-  s.vehicles.push({
-    id: s.nextId.vehicles++,
-    workerId: worker.id,
-    plateNumber: plate,
-    vehicleType: input.vehicleType,
-    color: input.color.trim(),
-    isActive: true,
-    registeredAt: new Date().toISOString(),
-  });
-  logAudit(
-    s,
-    "Ops Desk",
-    "create",
-    "vehicle",
-    plate,
-    `Vehicle pass issued to ${worker.fullName} (${input.vehicleType})`,
-  );
+  const existing = s.vehicles.find((v) => plateKey(v.plateNumber) === plateKey(plate));
+  if (existing?.isActive) return { ok: false, message: `${plate} already has an active pass.` };
+  if (existing) {
+    // Re-issue a revoked plate to (possibly) a new owner instead of duplicating it.
+    existing.workerId = worker.id;
+    existing.vehicleType = input.vehicleType;
+    existing.color = input.color.trim().slice(0, 60);
+    existing.isActive = true;
+    existing.registeredAt = new Date().toISOString();
+  } else {
+    s.vehicles.push({
+      id: s.nextId.vehicles++,
+      workerId: worker.id,
+      plateNumber: plate,
+      vehicleType: input.vehicleType,
+      color: input.color.trim().slice(0, 60),
+      isActive: true,
+      registeredAt: new Date().toISOString(),
+    });
+  }
+  logAudit(s, "Ops Desk", "create", "vehicle", plate, `Vehicle pass issued to ${worker.fullName} (${input.vehicleType})`);
   await persistStore(s);
-  return { ok: true, message: `Vehicle pass issued for ${worker.fullName.split(" ")[0]}.` };
+  return { ok: true, message: `Vehicle pass ${plate} issued to ${worker.fullName}.` };
 }
 
-export async function setVehicleActive(
+export async function updateVehicle(
   id: number,
-  isActive: boolean,
+  patch: { isActive?: boolean; color?: string; vehicleType?: VehicleRow["vehicleType"]; workerId?: number },
 ): Promise<{ ok: boolean; message: string }> {
   const s = await getStore();
   const v = s.vehicles.find((row) => row.id === id);
-  if (!v) return { ok: false, message: "Vehicle pass not found." };
-  v.isActive = isActive;
+  if (!v) return { ok: false, message: "That vehicle pass no longer exists." };
+  if (patch.workerId !== undefined) {
+    if (!s.workers.some((w) => w.id === patch.workerId)) return { ok: false, message: "Choose a valid employee." };
+    v.workerId = patch.workerId;
+  }
+  if (patch.vehicleType !== undefined) {
+    if (!VEHICLE_TYPES.includes(patch.vehicleType)) return { ok: false, message: "Choose a vehicle type." };
+    v.vehicleType = patch.vehicleType;
+  }
+  if (patch.color !== undefined) v.color = patch.color.trim().slice(0, 60);
+  if (patch.isActive !== undefined) {
+    if (patch.isActive && s.vehicles.some((o) => o.id !== v.id && o.isActive && plateKey(o.plateNumber) === plateKey(v.plateNumber))) {
+      return { ok: false, message: `${v.plateNumber} is already active on another pass.` };
+    }
+    v.isActive = patch.isActive;
+  }
   logAudit(
-    s,
-    "Ops Desk",
-    isActive ? "approve" : "reject",
-    "vehicle",
-    v.plateNumber,
-    `Vehicle pass ${isActive ? "reactivated" : "revoked"}`,
+    s, "Ops Desk", patch.isActive === false ? "reject" : "edit", "vehicle", v.plateNumber,
+    patch.isActive === false ? "Vehicle pass revoked" : patch.isActive === true ? "Vehicle pass reactivated" : "Vehicle pass updated",
   );
   await persistStore(s);
-  return { ok: true, message: `Vehicle pass ${isActive ? "reactivated" : "revoked"}.` };
+  return {
+    ok: true,
+    message:
+      patch.isActive === false
+        ? `${v.plateNumber} revoked.`
+        : patch.isActive === true
+          ? `${v.plateNumber} reactivated.`
+          : `${v.plateNumber} updated.`,
+  };
+}
+
+/** Back-compat wrapper used by older callers. */
+export async function setVehicleActive(id: number, isActive: boolean) {
+  return updateVehicle(id, { isActive });
+}
+
+export async function deleteVehicle(id: number): Promise<{ ok: boolean; message: string }> {
+  const s = await getStore();
+  const idx = s.vehicles.findIndex((v) => v.id === id);
+  if (idx < 0) return { ok: false, message: "That vehicle pass no longer exists." };
+  const [v] = s.vehicles.splice(idx, 1);
+  logAudit(s, "Ops Desk", "delete", "vehicle", v.plateNumber, "Vehicle pass deleted");
+  await persistStore(s);
+  return { ok: true, message: `${v.plateNumber} deleted.` };
+}
+
+/* ----------------------- Employee gate passes ---------------------- */
+
+export interface WorkerPatch {
+  fullName?: string;
+  phone?: string;
+  role?: string;
+  department?: string;
+  zoneSlug?: string;
+  barangay?: string;
+  emergencyContact?: string;
+  status?: Worker["status"];
+  rfidUid?: string;
+  pin?: string;
+}
+
+const WORKER_STATUSES: Worker["status"][] = ["active", "on_leave", "break", "suspended"];
+
+export async function updateWorker(id: number, patch: WorkerPatch): Promise<{ ok: boolean; message: string; worker?: Worker }> {
+  const s = await getStore();
+  const w = s.workers.find((row) => row.id === id);
+  if (!w) return { ok: false, message: "That employee record no longer exists." };
+  const changes: string[] = [];
+
+  if (patch.fullName !== undefined) {
+    const name = patch.fullName.trim().replace(/\s+/g, " ");
+    if (name.split(" ").length < 2) return { ok: false, message: "Enter a first and last name." };
+    if (name !== w.fullName) changes.push("name");
+    w.fullName = name;
+  }
+  if (patch.phone !== undefined) { w.phone = patch.phone.trim().slice(0, 32); changes.push("phone"); }
+  if (patch.role !== undefined && patch.role.trim()) { w.role = patch.role.trim().slice(0, 60); changes.push("position"); }
+  if (patch.department !== undefined) {
+    w.department = patch.department as Department;
+    changes.push("department");
+  }
+  if (patch.zoneSlug !== undefined) {
+    if (!zoneSeeds.some((z) => z.slug === patch.zoneSlug)) return { ok: false, message: "Choose a valid zone." };
+    w.zoneSlug = patch.zoneSlug;
+    changes.push("zone");
+  }
+  if (patch.barangay !== undefined) { w.barangay = patch.barangay.trim().slice(0, 80); changes.push("barangay"); }
+  if (patch.emergencyContact !== undefined) { w.emergencyContact = patch.emergencyContact.trim().slice(0, 120); changes.push("emergency contact"); }
+  if (patch.status !== undefined) {
+    if (!WORKER_STATUSES.includes(patch.status)) return { ok: false, message: "Choose a valid status." };
+    if (patch.status !== w.status) changes.push(`status → ${patch.status}`);
+    w.status = patch.status;
+  }
+  if (patch.rfidUid !== undefined) {
+    const uid = patch.rfidUid.toUpperCase().replace(/[^0-9A-F]/g, "");
+    if (uid && (uid.length < 6 || uid.length > 20)) return { ok: false, message: "RFID UID should be 6–20 hex characters." };
+    if (uid && s.workers.some((o) => o.id !== w.id && o.rfidUid === uid)) {
+      return { ok: false, message: "That RFID card is already assigned to someone else." };
+    }
+    w.rfidUid = uid;
+    changes.push(uid ? "RFID card" : "RFID removed");
+  }
+  if (patch.pin !== undefined && patch.pin !== "") {
+    const pin = patch.pin.replace(/\D/g, "");
+    if (pin.length !== 4) return { ok: false, message: "PIN must be four digits." };
+    w.pin = pin;
+    changes.push("PIN");
+  }
+  if (changes.length === 0) return { ok: false, message: "Nothing to change." };
+  logAudit(s, "Ops Desk", "edit", "worker", w.code, `${w.fullName}: ${changes.join(", ")}`);
+  await persistStore(s);
+  return { ok: true, message: `${w.fullName} saved.`, worker: w };
+}
+
+/* --------------------------- Audit trail --------------------------- */
+
+export async function listAudit(input: {
+  action?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<{ entries: AuditEntry[]; total: number; page: number; pageSize: number }> {
+  const s = await getStore();
+  const needle = (input.q ?? "").trim().toLowerCase();
+  const rows = s.auditLog.filter((a) => {
+    if (input.action && input.action !== "all" && a.action !== input.action) return false;
+    if (!needle) return true;
+    return `${a.actor} ${a.entity} ${a.entityId} ${a.detail}`.toLowerCase().includes(needle);
+  });
+  const pageSize = Math.min(200, Math.max(10, input.pageSize ?? 50));
+  const page = Math.max(1, input.page ?? 1);
+  return { entries: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageSize };
+}
+
+/* ------------------------ System settings -------------------------- */
+
+export async function getSystemSettings(): Promise<SystemSettings> {
+  const s = await getStore();
+  return s.settings;
+}
+
+export async function updateSystemSettings(patch: Record<string, unknown>): Promise<SystemSettings> {
+  const s = await getStore();
+  const next = sanitizeSettings(s.settings, patch);
+  const changed = (Object.keys(next) as (keyof SystemSettings)[]).filter((k) => next[k] !== s.settings[k]);
+  s.settings = next;
+  if (changed.length) {
+    logAudit(s, "Admin", "settings", "system_settings", "scanner", `Changed ${changed.map((k) => `${k}=${String(next[k])}`).join(", ")}`);
+    await persistStore(s);
+  }
+  return next;
+}
+
+/* ------------------------- System monitor -------------------------- */
+
+export async function getSystemInfo() {
+  const s = await getStore();
+  return {
+    mode: isDbEnabled ? ("supabase" as const) : ("memory" as const),
+    gateSecretConfigured: Boolean(process.env.GATE_API_SECRET && process.env.GATE_API_SECRET.length >= 16),
+    tables: [
+      { name: "workers", rows: s.workers.length },
+      { name: "vehicles", rows: s.vehicles.length },
+      { name: "access_logs", rows: s.accessLogs.length },
+      { name: "gate_actions", rows: s.gateActions.length },
+      { name: "attendance", rows: s.attendance.length },
+      { name: "shifts", rows: s.shifts.length },
+      { name: "audit_log", rows: s.auditLog.length },
+      { name: "registrations", rows: s.registrations.length },
+    ],
+    devices: GATES.map((g) => ({ gateCode: g.code, lastSeenAt: deviceHeartbeats.get(g.code) ?? null })),
+    lastScanAt: s.accessLogs[0]?.scannedAt ?? null,
+  };
 }

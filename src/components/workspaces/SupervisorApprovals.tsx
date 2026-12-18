@@ -7,7 +7,6 @@ import {
   Check,
   CheckCheck,
   Clock,
-  MapPin,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -21,7 +20,6 @@ import {
   STATUS_META,
   avatarStyle,
   cn,
-  checkGeofence,
   formatTime,
   initials,
 } from "@/lib/utils";
@@ -39,7 +37,7 @@ export default function SupervisorApprovals({
     initial.shifts.filter((s) => s.status === "swap_requested" || s.status === "scheduled"),
   );
   const [flags, setFlags] = useState<AttendanceRow[]>(
-    initial.attendance.filter((a) => !a.withinGeofence || a.status === "late"),
+    initial.attendance.filter((a) => a.status === "late"),
   );
   const [busy, setBusy] = useState(false);
 
@@ -115,7 +113,7 @@ export default function SupervisorApprovals({
       description:
         verdict === "verified"
           ? `${row.workerName}'s ${formatTime(row.clockInAt)} punch is accepted as on-site work.`
-          : `${row.workerName} keeps the punch but the geofence flag is cleared from the queue.`,
+          : `${row.workerName} keeps the punch; the late flag is cleared from the queue.`,
       tone: verdict === "verified" ? "success" : "info",
     });
   };
@@ -124,7 +122,7 @@ export default function SupervisorApprovals({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#1F7A8C]">
+          <p className="text-[12px] text-[#0A5C8A] font-medium">
             Shift lead console
           </p>
           <h2 className="mt-1.5 font-display text-[clamp(1.6rem,3.2vw,2.1rem)] font-bold leading-tight tracking-[-0.03em] text-[var(--fg-heading)]">
@@ -149,12 +147,12 @@ export default function SupervisorApprovals({
 
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          { label: "Pending approvals", value: pendingCount, tone: "text-sand-200" },
-          { label: "Flagged punches", value: flaggedCount, tone: "text-coral-200" },
-          { label: "Late arrivals today", value: lateCount, tone: "text-pearl-50" },
+          { label: "Pending approvals", value: pendingCount, tone: "text-[var(--fg-heading)]" },
+          { label: "Flagged punches", value: flaggedCount, tone: "text-[#7A5200]" },
+          { label: "Late arrivals today", value: lateCount, tone: "text-[var(--fg-heading)]" },
         ].map((item) => (
-          <div key={item.label} className="glass rounded-3xl p-5">
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-pearl-200/45">
+          <div key={item.label} className="surface-paper rounded-[10px] p-5">
+            <p className="text-[11.5px] text-[var(--fg-muted)] font-medium">
               {item.label}
             </p>
             <p className={cn("mt-2 font-display text-[28px] font-bold leading-none", item.tone)}>
@@ -166,12 +164,12 @@ export default function SupervisorApprovals({
 
       <div className="grid gap-6 xl:grid-cols-[1.25fr_1fr]">
         {/* Approval queue */}
-        <section className="glass rounded-4xl p-5 sm:p-6">
+        <section className="surface-paper rounded-4xl p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="font-display text-[15px] font-semibold tracking-tight text-pearl-50">
+            <h3 className="font-display text-[15px] font-semibold tracking-tight text-[var(--fg-heading)]">
               Quick punch-approval queue
             </h3>
-            <ShieldCheck className="size-4 text-seafoam-300" aria-hidden />
+            <ShieldCheck className="size-4 text-[#0A5C8A]" aria-hidden />
           </div>
 
           {queue.length === 0 ? (
@@ -192,7 +190,7 @@ export default function SupervisorApprovals({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, x: 26, height: 0, marginBottom: 0 }}
                       transition={{ type: "spring", stiffness: 360, damping: 32 }}
-                      className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/8 bg-white/[0.02] p-3"
+                      className="flex flex-wrap items-center gap-3 rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg)] p-3"
                     >
                       <span
                         className="grid size-10 shrink-0 place-items-center rounded-xl font-display text-[12px] font-bold"
@@ -202,10 +200,10 @@ export default function SupervisorApprovals({
                         {initials(card.workerName)}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold text-pearl-50">
+                        <span className="block truncate text-[13px] font-semibold text-[var(--fg-heading)]">
                           {card.workerName}
                         </span>
-                        <span className="block truncate font-mono text-[10.5px] text-pearl-200/50">
+                        <span className="block truncate font-mono text-[10.5px] text-[var(--fg-muted)]">
                           {card.title} · {card.startTime}–{card.endTime}
                         </span>
                       </span>
@@ -214,7 +212,7 @@ export default function SupervisorApprovals({
                         <button
                           type="button"
                           onClick={() => void approve(card)}
-                          className="grid size-9 place-items-center rounded-xl border border-seafoam-400/35 bg-seafoam-500/10 text-seafoam-200 transition-colors hover:bg-seafoam-500/20"
+                          className="grid size-9 place-items-center rounded-xl border border-seafoam-400/35 bg-seafoam-500/10 text-[#0A5C8A] transition-colors hover:bg-seafoam-500/20"
                           aria-label={`Approve ${card.workerName}'s shift`}
                         >
                           <Check className="size-4" aria-hidden />
@@ -222,7 +220,7 @@ export default function SupervisorApprovals({
                         <button
                           type="button"
                           onClick={() => reject(card)}
-                          className="grid size-9 place-items-center rounded-xl border border-white/12 text-pearl-200/60 transition-colors hover:border-coral-400/50 hover:text-coral-200"
+                          className="grid size-9 place-items-center rounded-xl border border-[var(--hairline-strong)] text-[var(--fg-muted)] transition-colors hover:border-coral-400/50 hover:text-[#9B2A22]"
                           aria-label={`Send ${card.workerName}'s shift back to the lead`}
                         >
                           <X className="size-4" aria-hidden />
@@ -237,25 +235,24 @@ export default function SupervisorApprovals({
         </section>
 
         {/* Flagged punches */}
-        <section className="glass rounded-4xl p-5 sm:p-6">
+        <section className="surface-paper rounded-4xl p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="font-display text-[15px] font-semibold tracking-tight text-pearl-50">
-              Geofence &amp; lateness flags
+            <h3 className="font-display text-[15px] font-semibold tracking-tight text-[var(--fg-heading)]">
+              Late arrivals to review
             </h3>
-            <AlertTriangle className="size-4 text-coral-300" aria-hidden />
+            <AlertTriangle className="size-4 text-[#7A5200]" aria-hidden />
           </div>
 
           {flags.length === 0 ? (
             <CalmWatersState
               title="No punches waiting for review"
-              description="Every punch today landed inside its zone geofence and within the grace window."
+              description="Everyone today clocked in within the 10-minute grace window."
             />
           ) : (
             <ul className="mt-5 space-y-3">
               <AnimatePresence initial={false}>
                 {flags.map((row) => {
                   const meta = STATUS_META[row.status];
-                  const geo = checkGeofence(row.zoneSlug, row.latitude, row.longitude);
                   return (
                     <motion.li
                       key={row.id}
@@ -264,7 +261,7 @@ export default function SupervisorApprovals({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, x: 26 }}
                       transition={{ type: "spring", stiffness: 340, damping: 30 }}
-                      className="rounded-2xl border border-coral-400/25 bg-coral-400/[0.06] p-3.5"
+                      className="rounded-[8px] border border-coral-400/25 bg-coral-400/[0.06] p-3.5"
                     >
                       <div className="flex items-center gap-3">
                         <span
@@ -275,10 +272,10 @@ export default function SupervisorApprovals({
                           {initials(row.workerName)}
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[12.5px] font-semibold text-pearl-50">
+                          <span className="block truncate text-[12.5px] font-semibold text-[var(--fg-heading)]">
                             {row.workerName}
                           </span>
-                          <span className="block font-mono text-[10.5px] text-pearl-200/55">
+                          <span className="block font-mono text-[10.5px] text-[var(--fg-muted)]">
                             {row.zoneName} · {formatTime(row.clockInAt)}
                           </span>
                         </span>
@@ -287,29 +284,23 @@ export default function SupervisorApprovals({
                         </StatusPill>
                       </div>
 
-                      <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-pearl-200/70">
-                        {row.withinGeofence ? (
-                          <Clock className="mt-px size-3.5 shrink-0 text-sand-300" aria-hidden />
-                        ) : (
-                          <MapPin className="mt-px size-3.5 shrink-0 text-coral-300" aria-hidden />
-                        )}
-                        {row.withinGeofence
-                          ? `Arrived after the grace window. ${row.note || "Lead note not required."}`
-                          : `GPS fix is ${geo.distanceM} m from the centroid (${geo.radiusM} m geofence).`}
+                      <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-[var(--fg-muted)]">
+                        <Clock className="mt-px size-3.5 shrink-0 text-[var(--fg-muted)]" aria-hidden />
+                        {`Arrived after the grace window. ${row.note || "No note from the shift lead."}`}
                       </p>
 
                       <div className="mt-3 flex gap-2">
                         <button
                           type="button"
                           onClick={() => resolveFlag(row, "verified")}
-                          className="flex-1 rounded-xl border border-seafoam-400/35 bg-seafoam-500/10 px-3 py-2 text-[11.5px] font-semibold text-seafoam-100 transition-colors hover:bg-seafoam-500/20"
+                          className="flex-1 rounded-xl border border-seafoam-400/35 bg-seafoam-500/10 px-3 py-2 text-[11.5px] font-semibold text-[#0A5C8A] transition-colors hover:bg-seafoam-500/20"
                         >
                           Verify as on-site
                         </button>
                         <button
                           type="button"
                           onClick={() => resolveFlag(row, "dismissed")}
-                          className="flex-1 rounded-xl border border-white/12 px-3 py-2 text-[11.5px] font-semibold text-pearl-200/70 transition-colors hover:border-white/25"
+                          className="flex-1 rounded-xl border border-[var(--hairline-strong)] px-3 py-2 text-[11.5px] font-semibold text-[var(--fg-muted)] transition-colors hover:border-[var(--hairline-strong)]"
                         >
                           Dismiss flag
                         </button>

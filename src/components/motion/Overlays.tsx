@@ -48,17 +48,17 @@ export function Drawer({
                 exit={{ x: "104%" }}
                 transition={{ type: "spring", stiffness: 320, damping: 34, mass: 0.85 }}
                 className={cn(
-                  "glass-deep fixed inset-y-0 right-0 z-[130] flex w-full flex-col overflow-hidden border-l border-white/10 shadow-lift",
+                  "surface-paper fixed inset-y-0 right-0 z-[130] flex w-full flex-col overflow-hidden border-l border-[var(--hairline-strong)] shadow-tide-lg",
                   width,
                 )}
               >
-                <header className="flex items-start justify-between gap-4 border-b border-white/8 px-5 py-4">
+                <header className="flex items-start justify-between gap-4 border-b border-[var(--hairline-strong)] px-5 py-4">
                   <div className="min-w-0">
-                    <Dialog.Title className="font-display text-lg font-semibold tracking-tight text-pearl-50">
+                    <Dialog.Title className="font-display text-lg font-semibold tracking-tight text-[var(--fg-heading)]">
                       {title}
                     </Dialog.Title>
                     {subtitle ? (
-                      <p className="mt-0.5 truncate text-[12.5px] text-pearl-200/65">
+                      <p className="mt-0.5 truncate text-[12.5px] text-[var(--fg-muted)]">
                         {subtitle}
                       </p>
                     ) : null}
@@ -66,7 +66,7 @@ export function Drawer({
                   <Dialog.Close asChild>
                     <button
                       type="button"
-                      className="rounded-full border border-white/10 p-2 text-pearl-200/70 transition hover:border-seafoam-400/50 hover:text-seafoam-200"
+                      className="rounded-full border border-[var(--hairline-strong)] p-2 text-[var(--fg-muted)] transition hover:border-[#0A5C8A] hover:text-[#0A5C8A]"
                       aria-label="Close panel"
                     >
                       <X className="size-4" aria-hidden />
@@ -75,7 +75,7 @@ export function Drawer({
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div>
                 {footer ? (
-                  <footer className="border-t border-white/8 px-5 py-4">{footer}</footer>
+                  <footer className="border-t border-[var(--hairline-strong)] px-5 py-4">{footer}</footer>
                 ) : null}
               </motion.aside>
             </Dialog.Content>
@@ -125,17 +125,17 @@ export function SpringModal({
                 exit={{ opacity: 0, scale: 0.95, y: 12 }}
                 transition={{ type: "spring", stiffness: 380, damping: 30, mass: 0.8 }}
                 className={cn(
-                  "glass-deep fixed left-1/2 top-1/2 z-[150] w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-3xl p-6 shadow-lift",
+                  "surface-paper fixed left-1/2 top-1/2 z-[150] w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-[10px] p-6 shadow-tide-lg",
                   className,
                 )}
               >
                 <div className="mb-4 flex items-start justify-between gap-4">
                   <div>
-                    <Dialog.Title className="font-display text-lg font-semibold tracking-tight text-pearl-50">
+                    <Dialog.Title className="font-display text-lg font-semibold tracking-tight text-[var(--fg-heading)]">
                       {title}
                     </Dialog.Title>
                     {description ? (
-                      <Dialog.Description className="mt-1 text-[13px] leading-relaxed text-pearl-200/70">
+                      <Dialog.Description className="mt-1 text-[13px] leading-relaxed text-[var(--fg-muted)]">
                         {description}
                       </Dialog.Description>
                     ) : null}
@@ -143,7 +143,7 @@ export function SpringModal({
                   <Dialog.Close asChild>
                     <button
                       type="button"
-                      className="rounded-full border border-white/10 p-2 text-pearl-200/70 transition hover:border-seafoam-400/50 hover:text-seafoam-200"
+                      className="rounded-full border border-[var(--hairline-strong)] p-2 text-[var(--fg-muted)] transition hover:border-[#0A5C8A] hover:text-[#0A5C8A]"
                       aria-label="Close dialog"
                     >
                       <X className="size-4" aria-hidden />
@@ -184,18 +184,18 @@ export function CoastalAccordion({
         <Accordion.Item
           key={item.q}
           value={`item-${index}`}
-          className="glass-soft overflow-hidden rounded-2xl border-white/8 transition-colors data-[state=open]:border-seafoam-400/35"
+          className="surface-paper overflow-hidden rounded-[8px] border-[var(--hairline-strong)] transition-colors data-[state=open]:border-[#0A5C8A]"
         >
           <Accordion.Header>
-            <Accordion.Trigger className="group flex w-full items-center justify-between gap-4 px-5 py-4 text-left font-display text-[15px] font-medium tracking-tight text-pearl-50 transition-colors hover:text-seafoam-100">
+            <Accordion.Trigger className="group flex w-full items-center justify-between gap-4 px-5 py-4 text-left font-display text-[15px] font-medium tracking-tight text-[var(--fg-heading)] transition-colors hover:text-[#0A5C8A]">
               <span>{item.q}</span>
-              <span className="grid size-7 shrink-0 place-items-center rounded-full border border-white/12 text-seafoam-300 transition-transform duration-300 ease-coast group-data-[state=open]:rotate-180 group-data-[state=open]:border-seafoam-400/60">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[var(--hairline-strong)] text-[#0A5C8A] transition-transform duration-300 ease-coast group-data-[state=open]:rotate-180 group-data-[state=open]:border-[#0A5C8A]">
                 <ChevronDown className="size-4" aria-hidden />
               </span>
             </Accordion.Trigger>
           </Accordion.Header>
           <Accordion.Content className="acc-content overflow-hidden">
-            <p className="px-5 pb-5 text-[13.5px] leading-relaxed text-pearl-200/75">
+            <p className="px-5 pb-5 text-[13.5px] leading-relaxed text-[var(--fg-muted)]">
               {item.a}
             </p>
           </Accordion.Content>
@@ -218,7 +218,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em]",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ",
         className,
       )}
     >

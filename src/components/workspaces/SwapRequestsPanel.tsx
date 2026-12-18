@@ -66,13 +66,13 @@ export default function SwapRequestsPanel({ initial }: { initial: OverviewPayloa
   };
 
   return (
-    <section className="glass rounded-4xl p-5 sm:p-6">
+    <section className="surface-paper rounded-4xl p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-display text-[15px] font-semibold tracking-tight text-pearl-50">
+          <h3 className="font-display text-[15px] font-semibold tracking-tight text-[var(--fg-heading)]">
             Shift swap requests
           </h3>
-          <p className="mt-0.5 text-[12px] text-pearl-200/55">
+          <p className="mt-0.5 text-[12px] text-[var(--fg-muted)]">
             {pending.length} pending coverage request{pending.length === 1 ? "" : "s"}
           </p>
         </div>
@@ -80,7 +80,7 @@ export default function SwapRequestsPanel({ initial }: { initial: OverviewPayloa
           type="button"
           onClick={() => void copyWeek()}
           disabled={copying}
-          className="inline-flex h-9 items-center gap-2 rounded-full border border-white/12 px-3.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.1em] text-pearl-200/75 transition-colors hover:border-seafoam-400/50 hover:text-seafoam-100 disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-2 rounded-full border border-[var(--hairline-strong)] px-3.5 text-[12px] font-semibold text-[var(--fg-muted)] transition-colors hover:border-[#0A5C8A] hover:text-[#0A5C8A] disabled:opacity-50"
         >
           <Copy className="size-3.5" aria-hidden />
           {copying ? "Copying…" : "Copy week +7d"}
@@ -97,7 +97,7 @@ export default function SwapRequestsPanel({ initial }: { initial: OverviewPayloa
           {pending.map((swap) => (
             <li
               key={swap.id}
-              className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/8 bg-white/[0.02] p-3"
+              className="flex flex-wrap items-center gap-3 rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg)] p-3"
             >
               <span className="flex items-center gap-2">
                 <span
@@ -115,14 +115,14 @@ export default function SwapRequestsPanel({ initial }: { initial: OverviewPayloa
                 </span>
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-semibold text-pearl-50">
+                <span className="block truncate text-[13px] font-semibold text-[var(--fg-heading)]">
                   {swap.requesterName} → {swap.targetName}
                 </span>
-                <span className="block truncate font-mono text-[10.5px] text-pearl-200/50">
+                <span className="block truncate font-mono text-[10.5px] text-[var(--fg-muted)]">
                   {formatDate(swap.shiftDate)} · {swap.zoneName} · {swap.note}
                 </span>
               </span>
-              <StatusPill className="border-sand-400/35 bg-sand-400/10 text-sand-200">
+              <StatusPill className="border-sand-400/35 bg-sand-400/10 text-[var(--fg-muted)]">
                 Pending
               </StatusPill>
               <span className="flex gap-1.5">
@@ -131,7 +131,7 @@ export default function SwapRequestsPanel({ initial }: { initial: OverviewPayloa
                   disabled={busyId === swap.id}
                   onClick={() => void decide(swap.id, "approved")}
                   className={cn(
-                    "grid size-9 place-items-center rounded-xl border border-seafoam-400/35 bg-seafoam-500/10 text-seafoam-200 transition-colors hover:bg-seafoam-500/20 disabled:opacity-50",
+                    "grid size-9 place-items-center rounded-xl border border-seafoam-400/35 bg-seafoam-500/10 text-[#0A5C8A] transition-colors hover:bg-seafoam-500/20 disabled:opacity-50",
                   )}
                   aria-label={`Approve swap to ${swap.targetName}`}
                 >
@@ -141,7 +141,7 @@ export default function SwapRequestsPanel({ initial }: { initial: OverviewPayloa
                   type="button"
                   disabled={busyId === swap.id}
                   onClick={() => void decide(swap.id, "declined")}
-                  className="grid size-9 place-items-center rounded-xl border border-white/12 text-pearl-200/60 transition-colors hover:border-coral-400/50 hover:text-coral-200 disabled:opacity-50"
+                  className="grid size-9 place-items-center rounded-xl border border-[var(--hairline-strong)] text-[var(--fg-muted)] transition-colors hover:border-coral-400/50 hover:text-[#9B2A22] disabled:opacity-50"
                   aria-label={`Decline swap to ${swap.targetName}`}
                 >
                   <X className="size-4" aria-hidden />
@@ -153,21 +153,21 @@ export default function SwapRequestsPanel({ initial }: { initial: OverviewPayloa
       )}
 
       {decided.length > 0 ? (
-        <div className="mt-5 border-t border-white/8 pt-4">
-          <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-pearl-200/45">
+        <div className="mt-5 border-t border-[var(--hairline-strong)] pt-4">
+          <p className="flex items-center gap-1.5 text-[11.5px] text-[var(--fg-muted)] font-medium">
             <CalendarClock className="size-3.5" aria-hidden /> Recent decisions
           </p>
           <ul className="mt-2.5 space-y-1.5">
             {decided.map((swap) => (
               <li key={swap.id} className="flex items-center justify-between gap-3 text-[12px]">
-                <span className="min-w-0 truncate text-pearl-200/70">
+                <span className="min-w-0 truncate text-[var(--fg-muted)]">
                   {swap.requesterName} → {swap.targetName} · {formatDate(swap.shiftDate)}
                 </span>
                 <StatusPill
                   className={
                     swap.status === "approved"
-                      ? "border-seafoam-500/35 bg-seafoam-500/10 text-seafoam-200"
-                      : "border-coral-400/35 bg-coral-400/10 text-coral-200"
+                      ? "border-seafoam-500/35 bg-seafoam-500/10 text-[#0A5C8A]"
+                      : "border-coral-400/35 bg-coral-400/10 text-[#7A5200]"
                   }
                 >
                   {swap.status === "approved" ? "Approved" : "Declined"}
@@ -178,7 +178,7 @@ export default function SwapRequestsPanel({ initial }: { initial: OverviewPayloa
         </div>
       ) : null}
 
-      <p className="mt-4 flex items-center gap-1.5 font-mono text-[10px] text-pearl-200/40">
+      <p className="mt-4 flex items-center gap-1.5 font-mono text-[10px] text-[var(--fg-muted)]">
         <Users className="size-3" aria-hidden />
         Overlap-safe: approval is rejected if the cover already has a clashing shift.
       </p>

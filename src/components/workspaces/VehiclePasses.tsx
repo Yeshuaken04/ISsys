@@ -1,22 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Car, Loader2, ShieldOff, ShieldCheck } from "lucide-react";
-import { StatusPill } from "@/components/motion/Overlays";
-import { useToast } from "@/components/motion/Toast";
-import { formatDate } from "@/lib/utils";
-import type { Worker } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { cn, formatDate } from "@/lib/utils";
+import { PlateBadge } from "@/components/gate/ScanVerdict";
 
 interface VehicleView {
   id: number;
   workerId: number;
   workerName: string;
   workerCode: string;
+  department: string;
   plateNumber: string;
   vehicleType: "motorcycle" | "car" | "service_truck" | "boat";
   color: string;
   isActive: boolean;
   registeredAt: string;
+  lastSeenAt: string | null;
 }
 
 const TYPE_LABEL: Record<VehicleView["vehicleType"], string> = {
@@ -26,55 +26,52 @@ const TYPE_LABEL: Record<VehicleView["vehicleType"], string> = {
   boat: "Boat",
 };
 
-export default function VehiclePasses() {
-  const toast = useToast();
+export default function VehiclePasses({
+  owners,
+  canManage,
+}: {
+  owners: { id: number; name: string; code: string }[];
+  canManage: boolean;
+}) {
   const [vehicles, setVehicles] = useState<VehicleView[]>([]);
-  const [workers, setWorkers] = useState<Worker[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<"all" | "active" | "revoked">("active");
   const [workerId, setWorkerId] = useState<number>(0);
   const [plate, setPlate] = useState("");
   const [type, setType] = useState<VehicleView["vehicleType"]>("motorcycle");
   const [color, setColor] = useState("");
   const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const [vRes, wRes] = await Promise.all([
-      fetch("/api/vehicles", { cache: "no-store" }),
-      fetch("/api/overview", { cache: "no-store" }),
-    ]);
-    if (vRes.ok) {
-      const j = (await vRes.json()) as { vehicles: VehicleView[] };
-      setVehicles(j.vehicles);
-    }
-    if (wRes.ok) {
-      const j = (await wRes.json()) as { workers?: Worker[] };
-      setWorkers(j.workers ?? []);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/vehicles", { cache: "no-store" });
+      if (res.ok) setVehicles(((await res.json()) as { vehicles: VehicleView[] }).vehicles);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    const t = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(t);
   }, [load]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workerId || !plate.trim()) {
-      toast.push({ title: "Pick an employee and enter a plate number", tone: "warning" });
-      return;
-    }
     setBusy(true);
+    setMsg(null);
     try {
       const res = await fetch("/api/vehicles", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workerId, plateNumber: plate.trim(), vehicleType: type, color }),
+        body: JSON.stringify({ workerId, plateNumber: plate, vehicleType: type, color }),
       });
-      const json = (await res.json()) as { ok: boolean; message: string };
-      toast.push({
-        title: json.ok ? "Vehicle pass issued" : "Rejected",
-        description: json.message,
-        tone: json.ok ? "success" : "warning",
-      });
-      if (json.ok) {
+      const j = (await res.json()) as { ok: boolean; message: string };
+      setMsg({ ok: j.ok, text: j.message });
+      if (j.ok) {
         setPlate("");
         setColor("");
         await load();
@@ -84,119 +81,159 @@ export default function VehiclePasses() {
     }
   };
 
-  const toggle = async (v: VehicleView) => {
+  const patch = async (v: VehicleView, body: Record<string, unknown>) => {
     const res = await fetch(`/api/vehicles/${v.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !v.isActive }),
+      body: JSON.stringify(body),
     });
-    const json = (await res.json()) as { ok: boolean; message: string };
-    toast.push({ title: json.ok ? "Updated" : "Failed", description: json.message, tone: json.ok ? "success" : "warning" });
-    if (json.ok) await load();
+    const j = (await res.json()) as { ok: boolean; message: string };
+    setMsg({ ok: j.ok, text: j.message });
+    await load();
   };
 
-  const field =
-    "h-11 w-full rounded-xl border border-[var(--hairline-strong)] bg-white/60 px-3.5 text-[13px] outline-none transition focus:border-[#1F7A8C]";
+  const remove = async (v: VehicleView) => {
+    if (!window.confirm(`Delete the pass for ${v.plateNumber}? Its past gate logs stay.`)) return;
+    const res = await fetch(`/api/vehicles/${v.id}`, { method: "DELETE" });
+    const j = (await res.json()) as { ok: boolean; message: string };
+    setMsg({ ok: j.ok, text: j.message });
+    await load();
+  };
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase().replace(/[\s-]/g, "");
+    return vehicles.filter((v) => {
+      if (status === "active" && !v.isActive) return false;
+      if (status === "revoked" && v.isActive) return false;
+      if (!q) return true;
+      return `${v.plateNumber}${v.workerName}${v.workerCode}${v.color}${v.department}`.toLowerCase().replace(/[\s-]/g, "").includes(q);
+    });
+  }, [vehicles, query, status]);
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
-      <section className="surface-paper rounded-[14px] p-6">
-        <span className="tide-tag text-[#0B2A3A]">Issue pass</span>
-        <h3 className="mt-3 font-display text-[21px] font-semibold text-[var(--fg-heading)]">
-          Register a vehicle pass
-        </h3>
-        <p className="mt-1.5 text-[13px] text-[var(--fg-muted)]">
-          Employees may register a motorcycle, car, service truck or boat. The
-          plate number becomes a scannable gate credential.
-        </p>
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <section className="surface-paper rounded-[10px]">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--hairline)] p-3">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--fg-muted)]" aria-hidden />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search plate, owner or color"
+              className="field h-10 pl-9"
+              aria-label="Search vehicles"
+            />
+          </div>
+          <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="field h-10 w-auto" aria-label="Status">
+            <option value="active">Active passes</option>
+            <option value="revoked">Revoked passes</option>
+            <option value="all">All passes</option>
+          </select>
+        </div>
+        {msg ? (
+          <p className={cn("border-b border-[var(--hairline)] px-4 py-2 text-[13px]", msg.ok ? "text-[#146B43]" : "text-[#9B2A22]")}>{msg.text}</p>
+        ) : null}
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Plate</th>
+                <th>Owner</th>
+                <th>Vehicle</th>
+                <th>Last at gate</th>
+                <th>Status</th>
+                {canManage ? <th><span className="sr-only">Actions</span></th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {loading && vehicles.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center"><Loader2 className="mx-auto size-5 animate-spin" aria-label="Loading" /></td>
+                </tr>
+              ) : null}
+              {!loading && rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-[var(--fg-muted)]">
+                    {query ? "No vehicle matches that search." : "No vehicle passes in this list."}
+                  </td>
+                </tr>
+              ) : null}
+              {rows.map((v) => (
+                <tr key={v.id} className={cn(!v.isActive && "opacity-60")}>
+                  <td><PlateBadge plate={v.plateNumber} /></td>
+                  <td>
+                    <span className="block font-semibold maskable">{v.workerName}</span>
+                    <span className="block text-[12px] text-[var(--fg-muted)]"><span className="font-mono">{v.workerCode}</span>{v.department ? ` · ${v.department}` : ""}</span>
+                  </td>
+                  <td>
+                    {TYPE_LABEL[v.vehicleType]}
+                    {v.color ? <span className="block text-[12px] text-[var(--fg-muted)]">{v.color}</span> : null}
+                  </td>
+                  <td className="whitespace-nowrap text-[13px] text-[var(--fg-muted)]">
+                    {v.lastSeenAt ? `${formatDate(v.lastSeenAt)} ${new Date(v.lastSeenAt).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}` : "Never"}
+                  </td>
+                  <td>
+                    <span className={cn("rounded-full px-2 py-0.5 text-[12px] font-semibold", v.isActive ? "bg-[#1E8E5A]/12 text-[#146B43]" : "bg-[#C8372D]/12 text-[#9B2A22]")}>
+                      {v.isActive ? "Active" : "Revoked"}
+                    </span>
+                  </td>
+                  {canManage ? (
+                    <td className="whitespace-nowrap text-right">
+                      <button type="button" onClick={() => void patch(v, { isActive: !v.isActive })} className="btn btn-ghost h-8 px-2.5 text-[12.5px]">
+                        {v.isActive ? "Revoke" : "Reactivate"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void remove(v)}
+                        className="ml-1 inline-grid size-8 place-items-center rounded-md text-[var(--fg-muted)] hover:bg-[#C8372D]/10 hover:text-[#9B2A22]"
+                        aria-label={`Delete ${v.plateNumber}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-        <form className="mt-5 flex flex-col gap-3" onSubmit={submit}>
-          <select value={workerId} onChange={(e) => setWorkerId(Number(e.target.value))} className={field}>
-            <option value={0}>Select employee…</option>
-            {workers.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.code} — {w.fullName}
-              </option>
-            ))}
-          </select>
-          <input
-            value={plate}
-            onChange={(e) => setPlate(e.target.value.toUpperCase())}
-            placeholder="Plate number (e.g. NCR-4821)"
-            className={`${field} font-mono uppercase`}
-          />
-          <select value={type} onChange={(e) => setType(e.target.value as VehicleView["vehicleType"])} className={field}>
-            {Object.entries(TYPE_LABEL).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <input
-            value={color}
-            onChange={(e) => setColor(e.target.value)}
-            placeholder="Color / description (optional)"
-            className={field}
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="mt-1 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#0B2A3A] text-[13px] font-semibold text-[#F8F5EE] transition hover:bg-[#104254] disabled:opacity-50"
-          >
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <Car className="size-4" />}
-            Issue vehicle pass
+      {canManage ? (
+        <form onSubmit={submit} className="surface-paper h-fit space-y-3 rounded-[10px] p-5">
+          <h2 className="text-[17px] font-bold text-[var(--fg-heading)]">Issue a vehicle pass</h2>
+          <p className="text-[13px] text-[var(--fg-muted)]">The plate opens the barrier for its owner, like their badge.</p>
+          <label className="block text-[13.5px] font-semibold">
+            Owner
+            <select value={workerId} onChange={(e) => setWorkerId(Number(e.target.value))} className="field mt-1.5" required>
+              <option value={0} disabled>Choose an employee</option>
+              {owners.map((o) => (
+                <option key={o.id} value={o.id}>{o.name} ({o.code})</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-[13.5px] font-semibold">
+            Plate number
+            <input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} placeholder="NCR-4821" className="field plate mt-1.5" required />
+          </label>
+          <label className="block text-[13.5px] font-semibold">
+            Type
+            <select value={type} onChange={(e) => setType(e.target.value as VehicleView["vehicleType"])} className="field mt-1.5">
+              {Object.entries(TYPE_LABEL).map(([k, l]) => (
+                <option key={k} value={k}>{l}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-[13.5px] font-semibold">
+            Color and model <span className="font-normal text-[var(--fg-muted)]">(optional)</span>
+            <input value={color} onChange={(e) => setColor(e.target.value)} placeholder="Red Honda Click" className="field mt-1.5" />
+          </label>
+          <button type="submit" disabled={busy || !workerId || !plate.trim()} className="btn btn-primary w-full">
+            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
+            Issue pass
           </button>
         </form>
-      </section>
-
-      <section className="surface-paper rounded-[14px] p-6">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <span className="tide-tag text-[#0B2A3A]">Registry</span>
-            <h3 className="mt-3 font-display text-[21px] font-semibold text-[var(--fg-heading)]">
-              {vehicles.filter((v) => v.isActive).length} active passes
-            </h3>
-          </div>
-          <Car className="size-5 text-[#1F7A8C]" aria-hidden />
-        </div>
-
-        <ul className="mt-4 divide-y divide-[var(--hairline)]">
-          {vehicles.map((v) => (
-            <li key={v.id} className="flex flex-wrap items-center gap-3 py-3">
-              <span className="grid size-10 place-items-center rounded-xl border border-[var(--hairline)] bg-sand-100 font-mono text-[11px] font-bold text-[#0B2A3A]">
-                {v.plateNumber.slice(0, 6)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="font-mono text-[13px] font-bold tracking-wide text-[var(--fg-heading)]">{v.plateNumber}</p>
-                <p className="text-[12px] text-[var(--fg-muted)]">
-                  {v.workerName} · {TYPE_LABEL[v.vehicleType]} {v.color ? `· ${v.color}` : ""}
-                </p>
-                <p className="font-mono text-[10px] text-[var(--fg-muted)]">since {formatDate(v.registeredAt)}</p>
-              </div>
-              <StatusPill
-                className={
-                  v.isActive
-                    ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                    : "border-rose-300 bg-rose-50 text-rose-700"
-                }
-              >
-                {v.isActive ? "active" : "revoked"}
-              </StatusPill>
-              <button
-                type="button"
-                onClick={() => void toggle(v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--hairline)] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--fg-muted)] transition hover:text-[var(--fg-heading)]"
-              >
-                {v.isActive ? <ShieldOff className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
-                {v.isActive ? "Revoke" : "Reactivate"}
-              </button>
-            </li>
-          ))}
-          {vehicles.length === 0 && (
-            <li className="py-8 text-center text-[13px] text-[var(--fg-muted)]">No vehicle passes registered.</li>
-          )}
-        </ul>
-      </section>
+      ) : null}
     </div>
   );
 }

@@ -1,34 +1,49 @@
 import { NextResponse } from "next/server";
-import { adminUpdateUser, requireAdmin } from "@/lib/userAdmin";
-import type { AuthRole } from "@/lib/auth";
+import { adminDeleteUser, adminUpdateUser } from "@/lib/userAdmin";
+import { requirePermission } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const admin = await requireAdmin();
-  if (!admin.ok) return NextResponse.json({ ok: false, message: "Admin only." }, { status: 403 });
+type Ctx = { params: Promise<{ id: string }> };
 
+async function parseId(params: Ctx["params"]): Promise<number | null> {
   const { id } = await params;
-  const userId = Number(id);
-  if (!Number.isInteger(userId)) {
-    return NextResponse.json({ ok: false, message: "Invalid id." }, { status: 400 });
-  }
+  const n = Number(id);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
 
-  let body: { role?: string; active?: boolean; title?: string; password?: string };
+export async function PATCH(request: Request, { params }: Ctx) {
+  const guard = await requirePermission("users.manage");
+  if (!guard.ok) return guard.response;
+  const userId = await parseId(params);
+  if (!userId) return NextResponse.json({ ok: false, message: "Invalid id." }, { status: 400 });
+
+  let body: { role?: string; active?: boolean; title?: string; name?: string; password?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ ok: false, message: "Malformed payload." }, { status: 400 });
   }
 
-  const result = await adminUpdateUser(userId, {
-    role: body.role as AuthRole | undefined,
-    active: body.active,
-    title: body.title,
-    password: body.password,
-  });
+  const result = await adminUpdateUser(
+    userId,
+    {
+      role: body.role,
+      active: typeof body.active === "boolean" ? body.active : undefined,
+      title: body.title,
+      name: body.name,
+      password: body.password,
+    },
+    guard.session.email,
+  );
+  return NextResponse.json(result, { status: result.ok ? 200 : 422 });
+}
+
+export async function DELETE(_request: Request, { params }: Ctx) {
+  const guard = await requirePermission("users.manage");
+  if (!guard.ok) return guard.response;
+  const userId = await parseId(params);
+  if (!userId) return NextResponse.json({ ok: false, message: "Invalid id." }, { status: 400 });
+  const result = await adminDeleteUser(userId, guard.session.email);
   return NextResponse.json(result, { status: result.ok ? 200 : 422 });
 }

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Download, FileSpreadsheet, FileText } from "lucide-react";
 import { useLiveOverview } from "@/lib/use-live";
 import { useToast } from "@/components/motion/Toast";
-import { formatTime, peso, round } from "@/lib/utils";
+import { formatTime } from "@/lib/utils";
 import type { OverviewPayload } from "@/lib/types";
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
@@ -43,8 +43,7 @@ export default function ReportsExport({ initial }: { initial: OverviewPayload })
       "Hours",
       "Break (min)",
       "Status",
-      "Geofence",
-      "Method",
+      "Recorded by",
     ];
     const rows = data.attendance.map((r) => [
       r.workerCode,
@@ -57,8 +56,7 @@ export default function ReportsExport({ initial }: { initial: OverviewPayload })
       r.hours.toFixed(2),
       r.breakMinutes,
       r.status,
-      r.withinGeofence ? "Verified <=150m" : "Flagged Outside",
-      r.method,
+      r.note?.toLowerCase().includes("gate") ? "Gate scan" : r.method,
     ]);
     downloadCsv("aven-baybayin-cove-attendance.csv", headers, rows);
     toast.push({
@@ -117,7 +115,7 @@ export default function ReportsExport({ initial }: { initial: OverviewPayload })
       doc.setFontSize(10);
       doc.text(
         kind === "attendance"
-          ? "IS SYSTEM Official Attendance & Payroll Audit · Sitio Dalampasigan, Brgy. Look"
+          ? "IS SYSTEM attendance report · AVEN Baybayin Cove Resort"
           : "IS SYSTEM Workload Fairness & Community Hiring Report · Brgy. Look",
         40,
         58,
@@ -208,64 +206,53 @@ export default function ReportsExport({ initial }: { initial: OverviewPayload })
     }
   };
 
-  const totalPayroll = round(
-    data.attendance.reduce((acc, r) => {
-      const w = data.workers.find((x) => x.id === r.workerId);
-      return acc + r.hours * (w?.hourlyRate ?? 78.5);
-    }, 0),
-    2,
-  );
-
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#1F7A8C]">
-          Real Audit Exports · CSV &amp; PDF
-        </p>
         <h2 className="mt-1 font-display text-[clamp(1.6rem,3vw,2.1rem)] font-semibold text-[var(--fg-heading)]">
-          Attendance, Payroll &amp; Fairness Reports
+          Attendance and workload reports
         </h2>
         <p className="mt-1 text-[13px] text-[var(--fg-muted)]">
-          Generate real downloadable spreadsheets and formatted PDF documents ready for DOLE checks and barangay council reviews.
+          Download attendance records and the workload fairness summary as CSV or PDF.
         </p>
       </div>
 
       <div className="grid gap-5 md:grid-cols-2">
-        <section className="surface-paper flex flex-col justify-between rounded-[14px] p-6">
+        <section className="surface-paper flex flex-col justify-between rounded-[10px] p-6">
           <div>
-            <span className="tide-tag text-[#0B2A3A]">Ledger 01 · Attendance &amp; Payroll</span>
+            <span className="tide-tag">Attendance</span>
             <h3 className="mt-4 font-display text-[21px] font-semibold text-[var(--fg-heading)]">
-              Daily Attendance &amp; Verified Hours
+              Attendance and hours worked
             </h3>
             <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--fg-muted)]">
-              Includes all {data.attendance.length} records, 10-minute grace tags, meal breaks, 150m geofence status, and {peso(totalPayroll, true)} in verified daily wages.
+              All {data.attendance.length} records with clock-in and clock-out times, hours, breaks and late flags.
             </p>
           </div>
           <div className="mt-6 flex flex-wrap gap-2.5">
             <button
               type="button"
               onClick={exportAttendanceCsv}
-              className="inline-flex h-11 items-center gap-2 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg)] px-4 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] hover:border-[#1F7A8C]"
+              className="inline-flex h-11 items-center gap-2 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg)] px-4 text-[12px] font-semibold hover:border-[#0A5C8A]"
             >
-              <FileSpreadsheet className="size-4 text-[#1F7A8C]" /> Download CSV
+              <FileSpreadsheet className="size-4 text-[#0A5C8A]" /> Download CSV
             </button>
             <button
               type="button"
               onClick={() => void exportPdf("attendance")}
               disabled={exporting === "attendance"}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-[#0B2A3A] px-5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F8F5EE]"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-[#14212B] px-5 text-[12px] font-semibold text-[#FFFFFF]"
             >
-              <FileText className="size-4 text-[#7FC8B5]" />
+              <FileText className="size-4 text-[#7DC4E4]" />
               {exporting === "attendance" ? "Generating…" : "Download PDF"}
             </button>
           </div>
         </section>
 
-        <section className="surface-paper flex flex-col justify-between rounded-[14px] p-6">
+        <section className="surface-paper flex flex-col justify-between rounded-[10px] p-6">
           <div>
-            <span className="tide-tag rotate-1 text-[#0B2A3A]">Ledger 02 · Fairness &amp; Barangay</span>
+            <span className="tide-tag">Workload</span>
             <h3 className="mt-4 font-display text-[21px] font-semibold text-[var(--fg-heading)]">
-              Workload Fairness &amp; Local Hiring Audit
+              Workload fairness by employee
             </h3>
             <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--fg-muted)]">
               All {data.workers.length} AVEN employees with barangay residency tags ({data.stats.localHirePct}% local), weighted Fairness Scores ({data.fairness.index}/100 team), and weekend/holiday balance.
@@ -275,15 +262,15 @@ export default function ReportsExport({ initial }: { initial: OverviewPayload })
             <button
               type="button"
               onClick={exportFairnessCsv}
-              className="inline-flex h-11 items-center gap-2 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg)] px-4 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] hover:border-[#1F7A8C]"
+              className="inline-flex h-11 items-center gap-2 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg)] px-4 text-[12px] font-semibold hover:border-[#0A5C8A]"
             >
-              <Download className="size-4 text-[#1F7A8C]" /> Download CSV
+              <Download className="size-4 text-[#0A5C8A]" /> Download CSV
             </button>
             <button
               type="button"
               onClick={() => void exportPdf("fairness")}
               disabled={exporting === "fairness"}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-[#FF6B4A] px-5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#0B2A3A]"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-[#F0B323] px-5 text-[12px] font-bold text-[#14212B]"
             >
               <FileText className="size-4" />
               {exporting === "fairness" ? "Generating…" : "Download PDF"}

@@ -90,7 +90,7 @@ export function TideScrollProgress() {
         style={{
           transform: `scaleX(${progress})`,
           background:
-            "linear-gradient(90deg, #1F7A8C 0%, #7FC8B5 62%, #FF6B4A 100%)",
+            "linear-gradient(90deg, #0A5C8A 0%, #7DC4E4 62%, #F0B323 100%)",
         }}
       />
     </div>
@@ -100,7 +100,7 @@ export function TideScrollProgress() {
 /** Small wobbly tide underline used as sidebar active mark or input underline. */
 export function TideMark({
   className,
-  color = "#FF6B4A",
+  color = "#F0B323",
 }: {
   className?: string;
   color?: string;
