@@ -10,7 +10,7 @@ import {
   Scale,
   Waves,
 } from "lucide-react";
-import { TideDivider, TideMark } from "@/components/motion/TideLine";
+import { TideMark } from "@/components/motion/TideLine";
 import { StatusPill } from "@/components/motion/Overlays";
 import { useLiveOverview } from "@/lib/use-live";
 import { useToast } from "@/components/motion/Toast";
@@ -21,7 +21,6 @@ import {
   cn,
   formatTime,
   initials,
-  peso,
   relativeTime,
 } from "@/lib/utils";
 import type { OverviewPayload } from "@/lib/types";
@@ -62,27 +61,27 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
       value: String(stats.onSite),
       sub: `${stats.onBreak} on break · ${stats.scheduled} rostered`,
       badge: "● LIVE",
-      accent: "text-[#14473A] dark:text-[#7FC8B5]",
+      accent: "text-[#146B43] dark:text-[#7DC4E4]",
     },
     {
       label: "Late (>10m grace)",
       value: String(stats.late),
       sub: `${stats.punctualityRate}% team punctuality`,
       badge: "▲ GRACE",
-      accent: "text-[#C73E20] dark:text-[#FF967D]",
+      accent: "text-[#9A6700] dark:text-[#F6CB55]",
     },
     {
       label: "Absent (>60m)",
       value: String(stats.absent),
       sub: `${stats.onLeave} on approved leave`,
       badge: "■ ALERT",
-      accent: "text-[#C73E20] dark:text-[#FF967D]",
+      accent: "text-[#9A6700] dark:text-[#F6CB55]",
     },
     {
-      label: "Verified Day Pay",
-      value: peso(stats.incomeSecured, true),
-      sub: `${stats.hoursTracked}h logged · ${stats.localHirePct}% Brgy. Look`,
-      badge: "◆ PAYROLL",
+      label: "Open work assignments",
+      value: String(data.tasks.filter((t) => t.status !== "done").length),
+      sub: `${data.tasks.filter((t) => t.status === "done").length} done · ${stats.hoursTracked}h worked today`,
+      badge: "TASKS",
       accent: "text-[var(--fg-heading)]",
     },
   ];
@@ -98,21 +97,21 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
       {/* Header strip */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#1F7A8C]">
-            AVEN · Baybayin Cove Resort · {data.location}
+          <p className="text-[13px] text-[var(--fg-muted)]">
+            Attendance, schedules and work assignments for today
           </p>
           <h2 className="mt-1 font-display text-[clamp(1.65rem,3vw,2.25rem)] font-semibold tracking-tight text-[var(--fg-heading)]">
-            Attendance &amp; Workload Fairness Ledger
+            Workforce overview
           </h2>
         </div>
         <div className="flex items-center gap-2.5">
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+          <span className="text-[12px] text-[var(--fg-muted)] font-medium">
             Synced {relativeTime(lastSync)}
           </span>
           <button
             type="button"
             onClick={() => void refresh()}
-            className="inline-flex h-9 items-center gap-2 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--fg)] transition-colors hover:border-[#1F7A8C]"
+            className="inline-flex h-9 items-center gap-2 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12px] text-[var(--fg)] transition-colors hover:border-[#0A5C8A] font-medium"
           >
             <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} strokeWidth={1.7} />
             Refresh
@@ -125,10 +124,10 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
         {kpis.map((kpi) => (
           <div key={kpi.label} className="surface-paper rounded-[12px] p-5">
             <div className="flex items-center justify-between gap-2">
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">
+              <p className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                 {kpi.label}
               </p>
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+              <span className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                 {kpi.badge}
               </span>
             </div>
@@ -142,7 +141,7 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
 
       {/* Main Row: 30-Day Attendance Trend + Signature Moment #7 Fairness Gauge */}
       <div className="grid gap-6 xl:grid-cols-12">
-        <section className="surface-paper rounded-[14px] p-5 sm:p-6 xl:col-span-7">
+        <section className="surface-paper rounded-[10px] p-5 sm:p-6 xl:col-span-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="font-display text-[17px] font-semibold text-[var(--fg-heading)]">
@@ -152,15 +151,15 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
                 Notice Monday &amp; rainy-day late spikes and weekend Hapunan Rush OT.
               </p>
             </div>
-            <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--fg-muted)]">
+            <div className="flex items-center gap-3 text-[11.5px] text-[var(--fg-muted)] font-medium">
               <span className="flex items-center gap-1">
-                <span className="size-2 bg-[#1F7A8C]" /> On Duty
+                <span className="size-2 bg-[#0A5C8A]" /> On Duty
               </span>
               <span className="flex items-center gap-1">
-                <span className="size-2 bg-[#FF6B4A]" /> Late
+                <span className="size-2 bg-[#F0B323]" /> Late
               </span>
               <span className="flex items-center gap-1">
-                <span className="size-2 bg-[#0B2A3A]" /> Absent
+                <span className="size-2 bg-[#14212B]" /> Absent
               </span>
             </div>
           </div>
@@ -179,20 +178,20 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
                 >
                   <div className="flex h-full flex-col justify-end gap-[1px]">
                     <div
-                      className="w-full rounded-t-[1px] bg-[#0B2A3A] dark:bg-[#EFE3CC]/70"
+                      className="w-full rounded-t-[1px] bg-[#14212B] dark:bg-[#F3F5F7]/70"
                       style={{ height: `${aH}%` }}
                     />
                     <div
-                      className="w-full bg-[#FF6B4A]"
+                      className="w-full bg-[#F0B323]"
                       style={{ height: `${lH}%` }}
                     />
                     <div
-                      className="w-full bg-[#1F7A8C]"
+                      className="w-full bg-[#0A5C8A]"
                       style={{ height: `${pH}%` }}
                     />
                   </div>
                   {hoveredDay === i ? (
-                    <div className="pointer-events-none absolute -top-14 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-[4px] bg-[#0B2A3A] px-2.5 py-1.5 font-mono text-[10px] text-[#F8F5EE] shadow-tide">
+                    <div className="pointer-events-none absolute -top-14 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-[4px] bg-[#14212B] px-2.5 py-1.5 font-mono text-[10px] text-[#FFFFFF] shadow-tide">
                       <span className="font-bold">{pt.day}</span>
                       {pt.weather === "rain" ? " · Rain" : ""}
                       <br />
@@ -203,10 +202,10 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
               );
             })}
           </div>
-          <div className="mt-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+          <div className="mt-2 flex items-center justify-between text-[11.5px] text-[var(--fg-muted)] font-medium">
             <span>{trend30d[0]?.day}</span>
             <span className="inline-flex items-center gap-1">
-              <CloudRain className="size-3 text-[#1F7A8C]" aria-hidden />
+              <CloudRain className="size-3 text-[#0A5C8A]" aria-hidden />
               {trend30d.filter((d) => d.weather === "rain").length} rainy days in 30d
             </span>
             <span>{trend30d[trend30d.length - 1]?.day}</span>
@@ -214,18 +213,18 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
         </section>
 
         {/* Signature Moment #7: Live Fairness Gauge & Rebalance */}
-        <section className="surface-paper flex flex-col justify-between rounded-[14px] p-5 sm:p-6 xl:col-span-5">
+        <section className="surface-paper flex flex-col justify-between rounded-[10px] p-5 sm:p-6 xl:col-span-5">
           <div>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#1F7A8C]">
+                <p className="text-[11.5px] text-[#0A5C8A] font-medium">
                   Workload Fairness Engine (50/20/20/10)
                 </p>
                 <h3 className="mt-1 font-display text-[17px] font-semibold text-[var(--fg-heading)]">
                   Team Fairness Gauge
                 </h3>
               </div>
-              <Scale className="size-4 text-[#1F7A8C]" strokeWidth={1.7} aria-hidden />
+              <Scale className="size-4 text-[#0A5C8A]" strokeWidth={1.7} aria-hidden />
             </div>
 
             <div className="mt-4 flex items-baseline gap-3">
@@ -246,15 +245,15 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
                   <li key={row.label}>
                     <div className="flex justify-between font-mono text-[11px]">
                       <span className="font-medium text-[var(--fg)]">{row.label}</span>
-                      <span className={over ? "font-bold text-[#C73E20]" : "text-[#1F7A8C]"}>
+                      <span className={over ? "font-bold text-[#9A6700]" : "text-[#0A5C8A]"}>
                         {row.hours}h avg / {row.target}h
                       </span>
                     </div>
-                    <div className="mt-1 h-2 overflow-hidden rounded-[2px] bg-[var(--surface-muted)]">
+                    <div className="mt-1 h-2 overflow-hidden rounded-[4px] bg-[var(--surface-muted)]">
                       <motion.div
                         animate={{ width: `${pct}%` }}
                         transition={{ duration: 0.24 }}
-                        className={cn("h-full", over ? "bg-[#FF6B4A]" : "bg-[#1F7A8C]")}
+                        className={cn("h-full", over ? "bg-[#F0B323]" : "bg-[#0A5C8A]")}
                       />
                     </div>
                   </li>
@@ -264,8 +263,8 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
 
             {/* Concrete swap suggestion */}
             {fairness.suggestions.length > 0 ? (
-              <div className="mt-5 rounded-[8px] border border-[#C73E20]/30 bg-[#FF6B4A]/10 p-3.5">
-                <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#9E2E16] dark:text-[#FFC1B3]">
+              <div className="mt-5 rounded-[8px] border border-[#9A6700]/30 bg-[#F0B323]/10 p-3.5">
+                <p className="text-[11.5px] text-[#7A5200] dark:text-[#F8DC8A] font-medium">
                   Recommended Swap
                 </p>
                 <p className="mt-1 text-[13px] font-medium text-[var(--fg-heading)]">
@@ -273,8 +272,8 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
                 </p>
               </div>
             ) : (
-              <div className="mt-5 rounded-[8px] border border-[#2A7A68]/30 bg-[#7FC8B5]/18 p-3.5">
-                <p className="text-[12.5px] font-medium text-[#14473A] dark:text-[#B2E2D5]">
+              <div className="mt-5 rounded-[8px] border border-[#1E8E5A]/30 bg-[#7DC4E4]/18 p-3.5">
+                <p className="text-[12.5px] font-medium text-[#146B43] dark:text-[#B9DDF0]">
                   All 6 AVEN zones are balanced — no worker carries excess relief hours.
                 </p>
               </div>
@@ -286,14 +285,14 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
               type="button"
               onClick={() => void runRebalance()}
               disabled={optimizing}
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-[#FF6B4A] px-4 text-[12.5px] font-bold text-[#0B2A3A] transition-transform duration-120 hover:scale-[1.02] disabled:opacity-55"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F0B323] px-4 text-[12.5px] font-bold text-[#14212B] transition-transform duration-120 hover:scale-[1.02] disabled:opacity-55"
             >
               <Waves className={cn("size-4", optimizing && "animate-spin")} aria-hidden />
               {optimizing ? "Rebalancing…" : "One-Click Rebalance"}
             </button>
             <Link
               href="/app/schedule"
-              className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.12em] text-[#1F7A8C] underline underline-offset-4"
+              className="inline-flex items-center gap-1 text-[12px] text-[#0A5C8A] underline underline-offset-4 font-medium"
             >
               Inspect Schedule <ArrowUpRight className="size-3.5" aria-hidden />
             </Link>
@@ -301,25 +300,23 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
         </section>
       </div>
 
-      <TideDivider stroke="#1F7A8C" opacity={0.28} />
-
       {/* Bottom Row: 6-Zone Coverage Board + Live Punch Ledger */}
       <div className="grid gap-6 xl:grid-cols-12">
-        <section className="surface-paper rounded-[14px] p-5 sm:p-6 xl:col-span-6">
+        <section className="surface-paper rounded-[10px] p-5 sm:p-6 xl:col-span-6">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-[17px] font-semibold text-[var(--fg-heading)]">
                 6-Zone Cove Coverage
               </h3>
               <p className="mt-0.5 text-[12px] text-[var(--fg-muted)]">
-                Live headcount across Beach, Pool, Kitchen, Rooms, Boats &amp; Gate.
+                Who is on duty in each work zone.
               </p>
             </div>
             <Link
-              href="/app/monitoring"
-              className="inline-flex items-center gap-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#1F7A8C]"
+              href="/app/attendance"
+              className="inline-flex items-center gap-1 text-[12px] text-[#0A5C8A] font-medium"
             >
-              3D Map <ArrowUpRight className="size-3.5" />
+              Attendance <ArrowUpRight className="size-3.5" />
             </Link>
           </div>
 
@@ -329,10 +326,10 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
               return (
                 <Link
                   key={z.slug}
-                  href="/app/monitoring"
-                  className="rounded-[10px] border border-[var(--hairline)] bg-[var(--bg)]/55 p-3.5 transition-colors hover:border-[#1F7A8C]"
+                  href="/app/attendance"
+                  className="rounded-[10px] border border-[var(--hairline)] bg-[var(--bg)]/55 p-3.5 transition-colors hover:border-[#0A5C8A]"
                 >
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
+                  <div className="flex items-center justify-between text-[11.5px] text-[var(--fg-muted)] font-medium">
                     <span>{ZONE_CODE[z.kind]} · {z.kind}</span>
                     <span>{pct}%</span>
                   </div>
@@ -353,17 +350,17 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
           </div>
         </section>
 
-        <section className="surface-paper rounded-[14px] p-5 sm:p-6 xl:col-span-6">
+        <section className="surface-paper rounded-[10px] p-5 sm:p-6 xl:col-span-6">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-[17px] font-semibold text-[var(--fg-heading)]">
                 Live Attendance Ledger
               </h3>
-              <TideMark className="mt-1 w-10" color="#1F7A8C" />
+              <TideMark className="mt-1 w-10" color="#0A5C8A" />
             </div>
             <Link
               href="/app/attendance"
-              className="inline-flex items-center gap-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#1F7A8C]"
+              className="inline-flex items-center gap-1 text-[12px] text-[#0A5C8A] font-medium"
             >
               Full log <ArrowUpRight className="size-3.5" />
             </Link>
@@ -384,7 +381,7 @@ export default function AdminDashboard({ initial }: { initial: OverviewPayload }
                   <div className="min-w-0 flex-1">
                     <Link
                       href={`/app/employees/${row.workerId}`}
-                      className="block truncate text-[13px] font-semibold text-[var(--fg-heading)] hover:text-[#1F7A8C]"
+                      className="block truncate text-[13px] font-semibold text-[var(--fg-heading)] hover:text-[#0A5C8A]"
                     >
                       {row.workerName}
                     </Link>

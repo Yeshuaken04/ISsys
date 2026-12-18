@@ -36,10 +36,10 @@ export function useToast() {
 }
 
 const TONE_STYLE: Record<ToastTone, string> = {
-  info: "border-seafoam-500/40 text-seafoam-100",
-  success: "border-seafoam-400/50 text-seafoam-50",
-  warning: "border-sand-400/50 text-sand-100",
-  critical: "border-coral-400/60 text-coral-100",
+  info: "border-seafoam-500/40 text-[#0A5C8A]",
+  success: "border-seafoam-400/50 text-[#0A5C8A]",
+  warning: "border-sand-400/50 text-[var(--fg-muted)]",
+  critical: "border-coral-400/60 text-[#7A5200]",
 };
 
 const TONE_ICON: Record<ToastTone, ReactNode> = {
@@ -95,7 +95,7 @@ export default function ToastProvider({ children }: { children: ReactNode }) {
               className="pointer-events-auto w-full"
             >
               <div
-                className={`glass-deep relative flex items-start gap-3 overflow-hidden rounded-2xl border px-4 py-3.5 shadow-lift ${TONE_STYLE[toast.tone]}`}
+                className={`surface-paper relative flex items-start gap-3 overflow-hidden rounded-[8px] border px-4 py-3.5 shadow-tide-lg ${TONE_STYLE[toast.tone]}`}
               >
                 <span
                   className={`absolute inset-y-0 left-0 w-[3px] ${TONE_ACCENT[toast.tone]}`}
@@ -105,11 +105,11 @@ export default function ToastProvider({ children }: { children: ReactNode }) {
                   {TONE_ICON[toast.tone]}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold tracking-tight text-pearl-50">
+                  <p className="text-sm font-semibold tracking-tight text-[var(--fg-heading)]">
                     {toast.title}
                   </p>
                   {toast.description ? (
-                    <p className="mt-0.5 text-[12.5px] leading-relaxed text-pearl-200/75">
+                    <p className="mt-0.5 text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
                       {toast.description}
                     </p>
                   ) : null}
@@ -117,7 +117,7 @@ export default function ToastProvider({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   onClick={() => remove(toast.id)}
-                  className="shrink-0 rounded-full p-1 text-pearl-200/60 transition hover:bg-white/10 hover:text-pearl-50"
+                  className="shrink-0 rounded-full p-1 text-[var(--fg-muted)] transition hover:bg-[var(--surface-muted)] hover:text-[var(--fg-heading)]"
                   aria-label={`Dismiss ${toast.title}`}
                 >
                   <X className="size-3.5" aria-hidden />

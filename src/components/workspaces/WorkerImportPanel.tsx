@@ -97,10 +97,10 @@ export default function WorkerImportPanel({ initial }: { initial: OverviewPayloa
   };
 
   return (
-    <section className="surface-paper rounded-[14px] p-5">
+    <section className="surface-paper rounded-[10px] p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#1F7A8C]">
+          <p className="text-[11.5px] text-[#0A5C8A] font-medium">
             Bulk onboarding · capstone-grade validation
           </p>
           <h3 className="mt-1 font-display text-[19px] font-semibold text-[var(--fg-heading)]">
@@ -115,9 +115,9 @@ export default function WorkerImportPanel({ initial }: { initial: OverviewPayloa
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg)] px-4 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] hover:border-[#1F7A8C]"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg)] px-4 text-[12px] font-semibold hover:border-[#0A5C8A]"
         >
-          <FileUp className="size-4 text-[#1F7A8C]" /> CSV / JSON file
+          <FileUp className="size-4 text-[#0A5C8A]" /> CSV / JSON file
         </button>
         <input
           ref={fileRef}
@@ -141,7 +141,7 @@ export default function WorkerImportPanel({ initial }: { initial: OverviewPayloa
         rows={5}
         spellCheck={false}
         placeholder={'[{"fullName":"Juan Dela Cruz","role":"Pool Attendant","zoneSlug":"pool","phone":"0917…","hourlyRate":82.5}]'}
-        className="mt-4 w-full rounded-[10px] border border-[var(--hairline)] bg-[var(--bg)] p-3 font-mono text-[12px] leading-relaxed text-[var(--fg)] outline-none focus:border-[#1F7A8C]"
+        className="mt-4 w-full rounded-[10px] border border-[var(--hairline)] bg-[var(--bg)] p-3 font-mono text-[12px] leading-relaxed text-[var(--fg)] outline-none focus:border-[#0A5C8A]"
       />
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -149,7 +149,7 @@ export default function WorkerImportPanel({ initial }: { initial: OverviewPayloa
           type="button"
           onClick={() => void submit(text)}
           disabled={busy || !text.trim()}
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#0B2A3A] px-5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F8F5EE] disabled:opacity-50"
+          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#14212B] px-5 text-[12px] font-semibold text-[#FFFFFF] disabled:opacity-50"
         >
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
           {busy ? "Validating…" : "Import rows"}
@@ -163,9 +163,9 @@ export default function WorkerImportPanel({ initial }: { initial: OverviewPayloa
       </div>
 
       {result && result.rowErrors.length > 0 ? (
-        <ul className="mt-3 max-h-40 space-y-1 overflow-auto rounded-[10px] border border-[#C73E20]/25 bg-[#C73E20]/5 p-3">
+        <ul className="mt-3 max-h-40 space-y-1 overflow-auto rounded-[10px] border border-[#9A6700]/25 bg-[#9A6700]/5 p-3">
           {result.rowErrors.slice(0, 20).map((err) => (
-            <li key={err.row} className="font-mono text-[11px] text-[#C73E20]">
+            <li key={err.row} className="font-mono text-[11px] text-[#9A6700]">
               Row {err.row}: {err.message}
             </li>
           ))}

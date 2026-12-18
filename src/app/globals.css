@@ -2,43 +2,56 @@
 @config "../../tailwind.config.ts";
 
 /* ------------------------------------------------------------------ */
-/* IS SYSTEM — "The Tide Line" Editorial Design System              */
+/* IS SYSTEM — "Gatehouse" design system                               */
+/* Cool slate surfaces for long guard shifts, marine blue for actions,  */
+/* barrier-arm yellow (#F0B323) reserved for gate / attention signals.  */
 /* ------------------------------------------------------------------ */
 :root {
-  --deep-tide: #0b2a3a;
-  --lagoon: #1f7a8c;
-  --reef-mint: #7fc8b5;
-  --sand: #efe3cc;
-  --foam: #f8f5ee;
-  --coral: #ff6b4a;
-  --coral-ink: #c73e20; /* AA contrast on #EFE3CC and #F8F5EE */
-  --kelp: #1e3b2f;
-  --ink: #0a1a22;
+  --font-sans: "Public Sans Variable", "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  /* legacy aliases kept for older components */
+  --font-fraunces: var(--font-sans);
+  --font-instrument: var(--font-sans);
 
-  /* Semantic surface tokens (Light: Sun-Bleached Sand) */
-  --bg: #efe3cc;
-  --surface: #f8f5ee;
-  --surface-elevated: #fbf8f1;
-  --surface-muted: #e5d6ba;
-  --fg: #0a1a22;
-  --fg-heading: #0b2a3a;
-  --fg-muted: #39505c;
-  --hairline: rgba(11, 42, 58, 0.13);
-  --hairline-strong: rgba(11, 42, 58, 0.26);
-  --shadow-tint: rgba(11, 42, 58, 0.18);
+  --deep-tide: #14212b;
+  --lagoon: #0a5c8a;
+  --reef-mint: #7dc4e4;
+  --sand: #f3f5f7;
+  --foam: #ffffff;
+  --coral: #f0b323;
+  --coral-ink: #9a6700;
+  --kelp: #183528;
+  --ink: #101a22;
+
+  --allow: #1e8e5a;
+  --deny: #c8372d;
+  --hold: #f0b323;
+
+  --bg: #f3f5f7;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-muted: #e4e8ec;
+  --fg: #101a22;
+  --fg-heading: #14212b;
+  --fg-muted: #56616c;
+  --hairline: rgba(20, 33, 43, 0.1);
+  --hairline-strong: rgba(20, 33, 43, 0.2);
+  --shadow-tint: rgba(20, 33, 43, 0.12);
+  --focus: #0a5c8a;
 }
 
 [data-theme="dark"] {
-  --bg: #081d28;
-  --surface: #0b2a3a;
-  --surface-elevated: #103548;
-  --surface-muted: #1e3b2f;
-  --fg: #f8f5ee;
-  --fg-heading: #efe3cc;
-  --fg-muted: #b8ced6;
-  --hairline: rgba(239, 227, 204, 0.14);
-  --hairline-strong: rgba(239, 227, 204, 0.28);
-  --shadow-tint: rgba(4, 15, 22, 0.65);
+  --bg: #0d1720;
+  --surface: #14212b;
+  --surface-elevated: #1c2c38;
+  --surface-muted: #1e3242;
+  --fg: #e8edf1;
+  --fg-heading: #ffffff;
+  --fg-muted: #a3b1bd;
+  --hairline: rgba(232, 237, 241, 0.1);
+  --hairline-strong: rgba(232, 237, 241, 0.22);
+  --shadow-tint: rgba(0, 0, 0, 0.5);
+  --focus: #7dc4e4;
 }
 
 @layer base {
@@ -56,28 +69,22 @@
   body {
     background-color: var(--bg);
     color: var(--fg);
-    font-family: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
     overflow-x: hidden;
     text-rendering: optimizeLegibility;
-    font-feature-settings: "kern" 1, "liga" 1;
-    transition: background-color 240ms cubic-bezier(0.16, 1, 0.3, 1),
-      color 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    font-feature-settings: "kern" 1, "tnum" 1;
   }
 
   ::selection {
-    background: rgba(255, 107, 74, 0.28);
-    color: #0b2a3a;
-  }
-
-  [data-theme="dark"] ::selection {
-    background: rgba(127, 200, 181, 0.35);
-    color: #f8f5ee;
+    background: rgba(10, 92, 138, 0.22);
   }
 
   :focus-visible {
-    outline: 2px solid var(--coral);
-    outline-offset: 3px;
-    border-radius: 3px;
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 
   h1,
@@ -85,30 +92,15 @@
   h3,
   h4,
   .font-display {
-    font-family: var(--font-fraunces), Georgia, ui-serif, serif;
-    font-variation-settings: "SOFT" 72, "WONK" 1;
-    letter-spacing: -0.025em;
-  }
-
-  blockquote,
-  q {
-    hanging-punctuation: first last;
+    font-family: var(--font-sans);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(31, 122, 140, 0.42) transparent;
-  }
-  *::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  *::-webkit-scrollbar-thumb {
-    background: rgba(31, 122, 140, 0.38);
-    border-radius: 2px;
-  }
-  *::-webkit-scrollbar-track {
-    background: transparent;
+    scrollbar-color: rgba(20, 33, 43, 0.25) transparent;
   }
 }
 
@@ -190,115 +182,83 @@
 }
 
 /* ------------------------------------------------------------------ */
-/* Tactile Editorial Utilities                                         */
+/* Surfaces & primitives                                               */
 /* ------------------------------------------------------------------ */
 @layer utilities {
+  /* Standard panel: flat white sheet with a hairline, no decoration. */
   .surface-paper {
     background-color: var(--surface);
     border: 1px solid var(--hairline);
-    box-shadow: 0 1px 0 var(--hairline), 0 18px 40px -24px var(--shadow-tint);
-    background-image: radial-gradient(
-      rgba(11, 42, 58, 0.03) 0.75px,
-      transparent 0.75px
-    );
-    background-size: 16px 16px;
+    box-shadow: 0 1px 0 rgba(20, 33, 43, 0.04);
   }
 
   .surface-sand {
     background-color: var(--bg);
-    background-image: radial-gradient(
-        rgba(11, 42, 58, 0.04) 0.75px,
-        transparent 0.75px
-      ),
-      linear-gradient(180deg, rgba(248, 245, 238, 0.35), transparent 45%);
-    background-size: 18px 18px, 100% 100%;
   }
 
-  .surface-tide {
-    background-color: #0b2a3a;
-    color: #f8f5ee;
-    border: 1px solid rgba(239, 227, 204, 0.14);
-    box-shadow: 0 24px 54px -26px rgba(5, 20, 29, 0.65);
-  }
-
-  .surface-kelp {
-    background-color: #1e3b2f;
-    color: #f8f5ee;
-    border: 1px solid rgba(127, 200, 181, 0.2);
-  }
-
-  /* Deep Tide tactile plate (guarantees crisp light-ink contrast on sand & dark themes) */
-  .glass {
-    background-color: #0b2a3a;
-    color: #f8f5ee;
-    border: 1px solid rgba(239, 227, 204, 0.16);
-    box-shadow: 0 1px 0 rgba(11, 42, 58, 0.12), 0 22px 48px -26px rgba(11, 42, 58, 0.45);
-  }
-
-  .glass-soft {
-    background-color: #103548;
-    color: #f8f5ee;
-    border: 1px solid rgba(239, 227, 204, 0.14);
-  }
-
+  /* Dark slate plates (gatehouse console, hero blocks). */
+  .surface-tide,
+  .glass,
   .glass-deep {
-    background-color: #0b2a3a;
-    color: #f8f5ee;
-    border: 1px solid rgba(239, 227, 204, 0.16);
-    box-shadow: 0 24px 56px -26px rgba(5, 20, 29, 0.65);
+    background-color: #14212b;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .glass-soft {
+    background-color: #1c2c38;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .surface-kelp {
+    background-color: #183528;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.08);
   }
 
-  /* Film grain overlay — subtle, tactile, zero pointer interception */
+  /* Former film grain — retired. Kept as a no-op so old markup is harmless. */
   .film-grain {
     position: relative;
   }
-  .film-grain::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 180;
-    opacity: 0.04;
-    mix-blend-mode: multiply;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
-  }
-  [data-theme="dark"] .film-grain::after {
-    opacity: 0.055;
-    mix-blend-mode: screen;
-  }
 
-  /* Stamped "Tide Tag" editorial badge */
+  /* Small context tag shown above a panel heading. */
   .tide-tag {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    padding: 0.28rem 0.7rem;
-    border: 1px dashed var(--hairline-strong);
-    border-radius: 2px;
-    background-color: var(--surface);
-    font-family: var(--font-mono), ui-monospace, monospace;
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    box-shadow: 2px 3px 0 rgba(11, 42, 58, 0.11);
+    padding: 0.2rem 0.55rem;
+    border-radius: 4px;
+    background-color: var(--surface-muted);
+    color: var(--fg-muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
   }
 
-  /* Duotone Deep Tide <-> Sand photography grade */
-  .duotone-aven {
-    filter: contrast(1.04) saturate(0.86) sepia(0.14);
-    transition: filter 480ms cubic-bezier(0.16, 1, 0.3, 1),
-      transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* Barrier-arm stripe — the one decorative signal in the system. */
+  .barrier-stripe {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      #f0b323 0 10px,
+      #14212b 10px 20px
+    );
   }
-  .group:hover .duotone-aven {
-    filter: contrast(1.07) saturate(1.02) sepia(0.05);
+
+  .duotone-aven {
+    filter: saturate(0.9);
   }
 
   .editorial-numeral {
-    font-family: var(--font-fraunces), Georgia, serif;
-    font-variation-settings: "SOFT" 100, "WONK" 1;
+    font-family: var(--font-sans);
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.04em;
-    line-height: 0.92;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+
+  .plate {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    letter-spacing: 0.04em;
   }
 
   .hairline-t {
@@ -312,20 +272,8 @@
   }
 
   .mask-fade-x {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      #000 7%,
-      #000 93%,
-      transparent
-    );
-    -webkit-mask-image: linear-gradient(
-      to right,
-      transparent,
-      #000 7%,
-      #000 93%,
-      transparent
-    );
+    mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
   }
 
   .no-scrollbar {
@@ -343,12 +291,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(
-      100deg,
-      transparent 20%,
-      rgba(31, 122, 140, 0.14) 50%,
-      transparent 80%
-    );
+    background: linear-gradient(100deg, transparent 20%, rgba(10, 92, 138, 0.1) 50%, transparent 80%);
     animation: shimmer 1.9s ease-in-out infinite;
   }
 
@@ -359,17 +302,102 @@
     transform-style: preserve-3d;
   }
 
-  /* Tide-line animated underline on input focus */
   .tide-input {
-    border: 0;
-    border-bottom: 1.5px solid var(--hairline-strong);
-    border-radius: 2px 2px 0 0;
-    background-color: transparent;
-    transition: border-color 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 6px;
+    background-color: var(--surface);
+    transition: border-color 120ms ease;
   }
   .tide-input:focus {
-    border-bottom-color: var(--coral);
+    border-color: var(--focus);
     outline: none;
+  }
+
+}
+
+/* Components layer: utilities (pl-9, w-auto, h-10…) can still override. */
+@layer components {
+  /* Shared form controls used by the gate / admin workspaces */
+  .field {
+    width: 100%;
+    border: 1px solid var(--hairline-strong);
+    border-radius: 6px;
+    background-color: var(--surface);
+    color: var(--fg);
+    padding: 0.55rem 0.75rem;
+    font-size: 14px;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--focus);
+    box-shadow: 0 0 0 3px rgba(10, 92, 138, 0.15);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border-radius: 6px;
+    padding: 0.55rem 0.95rem;
+    font-size: 14px;
+    font-weight: 600;
+    transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background-color: #0a5c8a;
+    color: #ffffff;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: #084a70;
+  }
+  .btn-ghost {
+    border: 1px solid var(--hairline-strong);
+    background-color: var(--surface);
+    color: var(--fg);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    border-color: #0a5c8a;
+  }
+  .btn-danger {
+    background-color: #c8372d;
+    color: #ffffff;
+  }
+  .btn-danger:hover:not(:disabled) {
+    background-color: #a82c23;
+  }
+  .btn-signal {
+    background-color: #f0b323;
+    color: #14212b;
+  }
+  .btn-signal:hover:not(:disabled) {
+    background-color: #d49a0e;
+  }
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  .data-table th {
+    text-align: left;
+    font-weight: 600;
+    font-size: 12.5px;
+    color: var(--fg-muted);
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--hairline-strong);
+    white-space: nowrap;
+  }
+  .data-table td {
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--hairline);
+    vertical-align: middle;
+  }
+  .data-table tbody tr:hover {
+    background-color: rgba(10, 92, 138, 0.04);
   }
 }
 
@@ -443,3 +471,71 @@ html.lenis body {
 [data-mask="on"] img.maskable {
   filter: blur(8px) saturate(0.4);
 }
+
+/* ------------------------------------------------------------------ */
+/* Printing — ID cards, stickers and reports                          */
+/* ------------------------------------------------------------------ */
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+  }
+  aside,
+  header,
+  .print\:hidden {
+    display: none !important;
+  }
+  .lg\:pl-\[244px\] {
+    padding-left: 0 !important;
+  }
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .print-sheet {
+    gap: 4mm !important;
+  }
+  .id-card {
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .barrier-stripe,
+  .surface-tide {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* Login glassmorphism */
+@keyframes login-drift {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(40px, -30px) scale(1.08); }
+  66% { transform: translate(-30px, 25px) scale(0.95); }
+}
+.login-blob { animation: login-drift 18s ease-in-out infinite; }
+.login-blob-b { animation-duration: 22s; animation-delay: -6s; }
+.login-blob-c { animation-duration: 26s; animation-delay: -12s; }
+
+@keyframes login-shake-kf {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(9px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(4px); }
+}
+.login-shake { animation: login-shake-kf 0.45s ease; }
+
+@keyframes login-shine {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  60%, 100% { transform: translateX(240%) skewX(-18deg); }
+}
+.login-btn-shine {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  width: 40%;
+}
+.login-btn:hover .login-btn-shine { animation: login-shine 0.7s ease; }

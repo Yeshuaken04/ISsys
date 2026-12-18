@@ -58,7 +58,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#1F7A8C]">
+        <p className="text-[11.5px] text-[#0A5C8A] font-medium">
           Performance &amp; Punctuality Evidence
         </p>
         <h2 className="mt-1 font-display text-[clamp(1.6rem,3vw,2.1rem)] font-semibold text-[var(--fg-heading)]">
@@ -68,12 +68,12 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
 
       <div className="grid gap-6 xl:grid-cols-12">
         {/* Evaluation History */}
-        <section className="surface-paper rounded-[14px] p-5 sm:p-6 xl:col-span-7">
+        <section className="surface-paper rounded-[10px] p-5 sm:p-6 xl:col-span-7">
           <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-4">
             <h3 className="font-display text-[17px] font-semibold text-[var(--fg-heading)]">
               Recorded Evaluations ({data.evaluations.length})
             </h3>
-            <Award className="size-4 text-[#1F7A8C]" strokeWidth={1.7} />
+            <Award className="size-4 text-[#0A5C8A]" strokeWidth={1.7} />
           </div>
 
           <ul className="mt-4 space-y-4">
@@ -87,12 +87,12 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
                     <p className="font-display text-[16px] font-semibold text-[var(--fg-heading)]">
                       {ev.workerName}
                     </p>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+                    <p className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                       {ev.workerCode} · {ev.department} · {ev.period} · Reviewed by {ev.reviewer}
                     </p>
                   </div>
-                  <span className="inline-flex items-center gap-1 rounded-[2px] bg-[#0B2A3A] px-2.5 py-1 font-mono text-[12px] font-bold text-[#F8F5EE]">
-                    <Star className="size-3.5 fill-[#FF6B4A] text-[#FF6B4A]" />
+                  <span className="inline-flex items-center gap-1 rounded-[4px] bg-[#14212B] px-2.5 py-1 font-mono text-[12px] font-bold text-[#FFFFFF]">
+                    <Star className="size-3.5 fill-[#F0B323] text-[#F0B323]" />
                     {ev.rating.toFixed(1)}
                   </span>
                 </div>
@@ -110,7 +110,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
         </section>
 
         {/* Evaluation Form Builder */}
-        <section className="surface-paper rounded-[14px] p-5 sm:p-6 xl:col-span-5">
+        <section className="surface-paper rounded-[10px] p-5 sm:p-6 xl:col-span-5">
           <h3 className="font-display text-[17px] font-semibold text-[var(--fg-heading)]">
             Record New Evaluation
           </h3>
@@ -120,7 +120,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
 
           <form onSubmit={submit} className="mt-5 flex flex-col gap-4">
             <div>
-              <label htmlFor="ev-worker" className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
+              <label htmlFor="ev-worker" className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                 Employee
               </label>
               <select
@@ -139,7 +139,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="ev-rating" className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
+                <label htmlFor="ev-rating" className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                   Rating (1.0–5.0)
                 </label>
                 <input
@@ -154,7 +154,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
                 />
               </div>
               <div>
-                <label htmlFor="ev-punc" className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
+                <label htmlFor="ev-punc" className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                   Punctuality (%)
                 </label>
                 <input
@@ -168,7 +168,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
                 />
               </div>
               <div>
-                <label htmlFor="ev-team" className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
+                <label htmlFor="ev-team" className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                   Teamwork (%)
                 </label>
                 <input
@@ -182,7 +182,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
                 />
               </div>
               <div>
-                <label htmlFor="ev-guest" className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
+                <label htmlFor="ev-guest" className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                   Guest Care (%)
                 </label>
                 <input
@@ -198,7 +198,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
             </div>
 
             <div>
-              <label htmlFor="ev-note" className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
+              <label htmlFor="ev-note" className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                 Supervisor Observation
               </label>
               <textarea
@@ -214,7 +214,7 @@ export default function PerformanceWorkspace({ initial }: { initial: OverviewPay
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#0B2A3A] px-5 text-[13px] font-semibold text-[#F8F5EE] disabled:opacity-50"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#14212B] px-5 text-[13px] font-semibold text-[#FFFFFF] disabled:opacity-50"
             >
               <Plus className="size-4" />
               {saving ? "Saving…" : "Save Evaluation to 201 File"}

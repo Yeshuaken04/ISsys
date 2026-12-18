@@ -1,15 +1,19 @@
 import { NextResponse } from "next/server";
-import { createVehicle, listVehicles } from "@/lib/data";
-import type { VehicleRow } from "@/lib/data";
+import { createVehicle, listVehicles, type VehicleRow } from "@/lib/data";
+import { requirePermission } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const guard = await requirePermission("vehicles.view");
+  if (!guard.ok) return guard.response;
   const vehicles = await listVehicles();
   return NextResponse.json({ vehicles });
 }
 
 export async function POST(request: Request) {
+  const guard = await requirePermission("vehicles.manage");
+  if (!guard.ok) return guard.response;
   let body: {
     workerId?: number;
     plateNumber?: string;
@@ -23,15 +27,15 @@ export async function POST(request: Request) {
   }
   if (typeof body.workerId !== "number" || !body.plateNumber || !body.vehicleType) {
     return NextResponse.json(
-      { ok: false, message: "workerId, plateNumber and vehicleType are required." },
+      { ok: false, message: "Choose the owner, enter the plate and pick a vehicle type." },
       { status: 422 },
     );
   }
   const result = await createVehicle({
     workerId: body.workerId,
-    plateNumber: body.plateNumber,
+    plateNumber: String(body.plateNumber),
     vehicleType: body.vehicleType,
-    color: body.color ?? "",
+    color: String(body.color ?? ""),
   });
   return NextResponse.json(result, { status: result.ok ? 200 : 422 });
 }

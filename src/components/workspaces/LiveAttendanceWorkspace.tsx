@@ -3,11 +3,9 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
   ArrowDown,
   Check,
   LayoutGrid,
-  MapPin,
   RefreshCw,
   Rows3,
   Search,
@@ -115,7 +113,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#1F7A8C]">
+          <p className="text-[11.5px] text-[#0A5C8A] font-medium">
             Rules: 10m grace · 60m absent · 30m OT approval · 60m meal break
           </p>
           <h2 className="mt-1 font-display text-[clamp(1.6rem,3vw,2.1rem)] font-semibold text-[var(--fg-heading)]">
@@ -132,8 +130,8 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
               type="button"
               onClick={() => setTab("log")}
               className={cn(
-                "rounded-[4px] px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.1em]",
-                tab === "log" ? "bg-[#0B2A3A] text-[#F8F5EE]" : "text-[var(--fg-muted)]",
+                "rounded-[4px] px-3 py-1.5 text-[12px] font-medium",
+                tab === "log" ? "bg-[#14212B] text-[#FFFFFF]" : "text-[var(--fg-muted)]",
               )}
             >
               Attendance Log
@@ -142,8 +140,8 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
               type="button"
               onClick={() => setTab("corrections")}
               className={cn(
-                "rounded-[4px] px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.1em]",
-                tab === "corrections" ? "bg-[#0B2A3A] text-[#F8F5EE]" : "text-[var(--fg-muted)]",
+                "rounded-[4px] px-3 py-1.5 text-[12px] font-medium",
+                tab === "corrections" ? "bg-[#14212B] text-[#FFFFFF]" : "text-[var(--fg-muted)]",
               )}
             >
               Corrections ({pendingCorr})
@@ -153,7 +151,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
           <button
             type="button"
             onClick={() => void refresh()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 font-mono text-[11px] uppercase tracking-[0.1em]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12px] font-medium"
           >
             <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} /> Sync
           </button>
@@ -161,7 +159,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
       </div>
 
       {tab === "corrections" ? (
-        <section className="surface-paper rounded-[14px] p-5 sm:p-6">
+        <section className="surface-paper rounded-[10px] p-5 sm:p-6">
           <h3 className="font-display text-[18px] font-semibold text-[var(--fg-heading)]">
             Attendance Correction Requests
           </h3>
@@ -178,7 +176,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/app/employees/${c.workerId}`}
-                      className="font-display text-[15.5px] font-semibold text-[var(--fg-heading)] hover:text-[#1F7A8C]"
+                      className="font-display text-[15.5px] font-semibold text-[var(--fg-heading)] hover:text-[#0A5C8A]"
                     >
                       {c.workerName}
                     </Link>
@@ -194,20 +192,20 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                     <button
                       type="button"
                       onClick={() => void resolveCorrection(c.id, "approved")}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#0B2A3A] px-3 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#F8F5EE]"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#14212B] px-3 text-[12px] text-[#FFFFFF] font-medium"
                     >
-                      <Check className="size-3.5 text-[#7FC8B5]" /> Approve
+                      <Check className="size-3.5 text-[#7DC4E4]" /> Approve
                     </button>
                     <button
                       type="button"
                       onClick={() => void resolveCorrection(c.id, "rejected")}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#C73E20]/40 px-3 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#C73E20]"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#9A6700]/40 px-3 text-[12px] text-[#9A6700] font-medium"
                     >
                       <X className="size-3.5" /> Reject
                     </button>
                   </div>
                 ) : (
-                  <span className="rounded-[2px] border border-[var(--hairline-strong)] px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-[0.12em]">
+                  <span className="rounded-[4px] border border-[var(--hairline-strong)] px-2.5 py-1 text-[12px] font-medium">
                     {c.status}
                   </span>
                 )}
@@ -243,9 +241,9 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                       setStatus(key);
                     }}
                     className={cn(
-                      "rounded-[2px] border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em]",
+                      "rounded-[4px] border px-2.5 py-1 text-[11.5px] font-medium",
                       status === key
-                        ? "border-[#0B2A3A] bg-[#0B2A3A] text-[#F8F5EE]"
+                        ? "border-[#14212B] bg-[#14212B] text-[#FFFFFF]"
                         : "border-[var(--hairline-strong)] text-[var(--fg-muted)]",
                     )}
                   >
@@ -262,7 +260,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                     setView("table");
                   }}
                   aria-label="Table view"
-                  className={cn("rounded-[2px] p-1.5", view === "table" && "bg-[#0B2A3A] text-[#F8F5EE]")}
+                  className={cn("rounded-[4px] p-1.5", view === "table" && "bg-[#14212B] text-[#FFFFFF]")}
                 >
                   <Rows3 className="size-4" />
                 </button>
@@ -273,7 +271,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                     setView("grid");
                   }}
                   aria-label="Grid view"
-                  className={cn("rounded-[2px] p-1.5", view === "grid" && "bg-[#0B2A3A] text-[#F8F5EE]")}
+                  className={cn("rounded-[4px] p-1.5", view === "grid" && "bg-[#14212B] text-[#FFFFFF]")}
                 >
                   <LayoutGrid className="size-4" />
                 </button>
@@ -289,9 +287,9 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                 setZone("all");
               }}
               className={cn(
-                "rounded-[2px] border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em]",
+                "rounded-[4px] border px-2.5 py-1 text-[11.5px] font-medium",
                 zone === "all"
-                  ? "border-[#1F7A8C] bg-[#1F7A8C] text-[#F8F5EE]"
+                  ? "border-[#0A5C8A] bg-[#0A5C8A] text-[#FFFFFF]"
                   : "border-[var(--hairline)] text-[var(--fg-muted)]",
               )}
             >
@@ -306,9 +304,9 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                   setZone(z.slug);
                 }}
                 className={cn(
-                  "rounded-[2px] border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em]",
+                  "rounded-[4px] border px-2.5 py-1 text-[11.5px] font-medium",
                   zone === z.slug
-                    ? "border-[#1F7A8C] bg-[#1F7A8C] text-[#F8F5EE]"
+                    ? "border-[#0A5C8A] bg-[#0A5C8A] text-[#FFFFFF]"
                     : "border-[var(--hairline)] text-[var(--fg-muted)]",
                 )}
               >
@@ -320,7 +318,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
           {/* Roster Table or Grid */}
           <div ref={boardRef}>
             {view === "table" ? (
-              <div className="surface-paper overflow-hidden rounded-[14px]">
+              <div className="surface-paper overflow-hidden rounded-[10px]">
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[920px] border-collapse text-left">
                     <thead className="border-b border-[var(--hairline)] bg-[var(--bg)]/60">
@@ -336,7 +334,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                         ).map((col) => (
                           <th
                             key={col.key}
-                            className="px-4 py-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]"
+                            className="px-4 py-3 text-[11.5px] text-[var(--fg-muted)] font-medium"
                           >
                             <button
                               type="button"
@@ -361,8 +359,8 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                             </button>
                           </th>
                         ))}
-                        <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">
-                          Geofence (150m)
+                        <th className="px-4 py-3 text-[11.5px] text-[var(--fg-muted)] font-medium">
+                          Recorded by
                         </th>
                       </tr>
                     </thead>
@@ -387,7 +385,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                                   {initials(row.workerName)}
                                 </span>
                                 <span>
-                                  <span className="maskable block text-[13px] font-semibold text-[var(--fg-heading)] hover:text-[#1F7A8C]">
+                                  <span className="maskable block text-[13px] font-semibold text-[var(--fg-heading)] hover:text-[#0A5C8A]">
                                     {row.workerName}
                                   </span>
                                   <span className="maskable block font-mono text-[10px] text-[var(--fg-muted)]">
@@ -413,16 +411,8 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                                 {meta.label}
                               </StatusPill>
                             </td>
-                            <td className="px-4 py-3 font-mono text-[11px]">
-                              {row.withinGeofence ? (
-                                <span className="inline-flex items-center gap-1 text-[#2A7A68] dark:text-[#7FC8B5]">
-                                  <MapPin className="size-3.5" /> In 150m
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 font-semibold text-[#C73E20]">
-                                  <AlertTriangle className="size-3.5" /> Flagged
-                                </span>
-                              )}
+                            <td className="px-4 py-3 text-[12.5px] text-[var(--fg-muted)]">
+                              {row.note?.toLowerCase().includes("gate") ? "Gate scan" : row.method === "pin" ? "PIN" : row.method === "qr" || row.method === "rfid" ? "Badge scan" : "Supervisor"}
                             </td>
                           </tr>
                         );
@@ -439,7 +429,7 @@ export default function LiveAttendanceWorkspace({ initial }: { initial: Overview
                     <li key={row.id} data-flip-id={`att-${row.id}`}>
                       <Link
                         href={`/app/employees/${row.workerId}`}
-                        className="surface-paper block rounded-[12px] p-4 transition-colors hover:border-[#1F7A8C]"
+                        className="surface-paper block rounded-[12px] p-4 transition-colors hover:border-[#0A5C8A]"
                       >
                         <div className="flex items-center gap-3">
                           <span

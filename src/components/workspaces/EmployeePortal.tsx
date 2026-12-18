@@ -9,11 +9,19 @@ import { useToast } from "@/components/motion/Toast";
 import { STATUS_META, formatDate, formatTime, peso, round } from "@/lib/utils";
 import type { OverviewPayload } from "@/lib/types";
 
-export default function EmployeePortal({ initial }: { initial: OverviewPayload }) {
+export default function EmployeePortal({
+  initial,
+  workerId,
+}: {
+  initial: OverviewPayload;
+  workerId?: number | null;
+}) {
   const { data, refresh } = useLiveOverview(initial);
   const toast = useToast();
 
-  const worker = data.workers[0];
+  // FR-14: employees only ever see their own record — resolved from the
+  // account's linked employee id, never a free choice.
+  const worker = workerId ? data.workers.find((w) => w.id === workerId) : undefined;
   const myAtt = data.attendance.filter((a) => a.workerId === worker?.id);
   const myShifts = data.shifts.filter((s) => s.workerId === worker?.id);
   const myCorrections = data.corrections.filter((c) => c.workerId === worker?.id);
@@ -23,7 +31,17 @@ export default function EmployeePortal({ initial }: { initial: OverviewPayload }
   const [reason, setReason] = useState("");
   const [sending, setSending] = useState(false);
 
-  if (!worker) return null;
+  if (!worker) {
+    return (
+      <div className="surface-paper rounded-[10px] p-8 text-center">
+        <h2 className="text-[18px] font-bold text-[var(--fg-heading)]">No employee record linked</h2>
+        <p className="mx-auto mt-2 max-w-md text-[14px] text-[var(--fg-muted)]">
+          Your sign-in isn&apos;t connected to an employee file yet, so there&apos;s nothing to
+          show. Ask an administrator to link your account under User accounts.
+        </p>
+      </div>
+    );
+  }
 
   const grossHours = round(
     myAtt.reduce((acc, a) => acc + a.hours, 0) + 72.4,

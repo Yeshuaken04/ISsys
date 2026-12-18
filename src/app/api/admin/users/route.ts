@@ -1,21 +1,21 @@
 import { NextResponse } from "next/server";
-import { adminCreateUser, listManagedUsers, requireAdmin } from "@/lib/userAdmin";
-import type { AuthRole } from "@/lib/auth";
+import { adminCreateUser, listManagedUsers } from "@/lib/userAdmin";
+import { requirePermission } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const admin = await requireAdmin();
-  if (!admin.ok) return NextResponse.json({ ok: false, message: "Admin only." }, { status: 403 });
+  const guard = await requirePermission("users.manage");
+  if (!guard.ok) return guard.response;
   const users = await listManagedUsers();
-  return NextResponse.json({ users });
+  return NextResponse.json({ ok: true, users, me: guard.session.email });
 }
 
 export async function POST(request: Request) {
-  const admin = await requireAdmin();
-  if (!admin.ok) return NextResponse.json({ ok: false, message: "Admin only." }, { status: 403 });
+  const guard = await requirePermission("users.manage");
+  if (!guard.ok) return guard.response;
 
-  let body: { email?: string; name?: string; role?: string; title?: string; password?: string };
+  let body: { email?: string; name?: string; role?: string; title?: string; password?: string; employeeId?: number | null };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -23,11 +23,12 @@ export async function POST(request: Request) {
   }
 
   const result = await adminCreateUser({
-    email: body.email ?? "",
-    name: body.name ?? "",
-    role: (body.role ?? "staff") as AuthRole,
-    title: body.title ?? "",
-    password: body.password ?? "",
+    email: String(body.email ?? ""),
+    name: String(body.name ?? ""),
+    role: String(body.role ?? "staff"),
+    title: String(body.title ?? ""),
+    password: String(body.password ?? ""),
+    employeeId: typeof body.employeeId === "number" ? body.employeeId : null,
   });
   return NextResponse.json(result, { status: result.ok ? 200 : 422 });
 }

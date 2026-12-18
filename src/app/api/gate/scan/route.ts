@@ -1,20 +1,27 @@
 import { NextResponse } from "next/server";
-import { processGateScan } from "@/lib/data";
+import { processGateScan, recordDeviceHeartbeat } from "@/lib/data";
+import { isGateDevice, requirePermission } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Gate pass scan — ported from the capstone's /api/scan.
- * Accepts { credential, gateCode?, direction?: "auto"|"entry"|"exit" }.
- * Resolves badge QR/RFID/barcode or vehicle plate, auto-flips entry/exit,
- * enforces the 3.5s duplicate cooldown and 10s anti-double-toggle.
+ * Gate pass scan — the capstone's /api/scan.
+ * Body: { credential, gateCode?, direction?: "auto"|"entry"|"exit", source? }
+ * Auth: a signed-in operator with gate.scan, or a gate device sending
+ * `Authorization: Bearer <GATE_API_SECRET>`.
  */
 export async function POST(request: Request) {
+  const device = isGateDevice(request);
+  if (!device) {
+    const guard = await requirePermission("gate.scan");
+    if (!guard.ok) return guard.response;
+  }
+
   let body: {
-    credential?: string;
-    gateCode?: string;
-    direction?: "auto" | "entry" | "exit";
-    source?: "camera" | "usb_gun" | "manual";
+    credential?: unknown;
+    gateCode?: unknown;
+    direction?: unknown;
+    source?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -25,18 +32,24 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!body.credential || typeof body.credential !== "string") {
+  if (typeof body.credential !== "string" || !body.credential.trim()) {
     return NextResponse.json(
       { ok: false, allowed: false, action: "KEEP_CLOSED", result: "denied", reason: "VALIDATION_ERROR", message: "credential is required." },
       { status: 422 },
     );
   }
+  const gateCode = body.gateCode === "GATE-01" || body.gateCode === "GATE-02" ? body.gateCode : undefined;
+  const direction = body.direction === "entry" || body.direction === "exit" ? body.direction : "auto";
+  const sources = ["camera", "usb_gun", "manual", "device"] as const;
+  const source = device
+    ? "device"
+    : (sources as readonly unknown[]).includes(body.source)
+      ? (body.source as (typeof sources)[number])
+      : "manual";
+  if (device && gateCode) recordDeviceHeartbeat(gateCode);
 
-  const result = await processGateScan({
-    credential: body.credential,
-    gateCode: body.gateCode,
-    direction: body.direction,
-    source: body.source,
-  });
-  return NextResponse.json(result, { status: result.ok ? 200 : result.result === "duplicate" ? 409 : 403 });
+  const result = await processGateScan({ credential: body.credential, gateCode, direction, source });
+  // Scans that were evaluated return 200 even when refused, so devices and the
+  // browser read the decision from the body (action OPEN / KEEP_CLOSED).
+  return NextResponse.json(result, { status: 200 });
 }

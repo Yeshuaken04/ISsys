@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OverviewPayload } from "./types";
 
+export const LIVE_EVENT = "is:data-changed";
+
 /**
  * Polls the IS SYSTEM overview snapshot. Keeps the last good snapshot when the
  * resort's satellite link drops, so dashboards never blank out at high tide.
@@ -40,7 +42,14 @@ export function useLiveOverview(initial: OverviewPayload, pollMs = 45000) {
   useEffect(() => {
     if (!pollMs) return;
     const id = window.setInterval(() => void refresh(), pollMs);
-    return () => window.clearInterval(id);
+    // Any component that changes data (manual punch, gate scan…) can ask
+    // every live view to re-sync: window.dispatchEvent(new Event(LIVE_EVENT)).
+    const onChange = () => void refresh();
+    window.addEventListener(LIVE_EVENT, onChange);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener(LIVE_EVENT, onChange);
+    };
   }, [refresh, pollMs]);
 
   return { data, setData, refresh, refreshing, lastSync };

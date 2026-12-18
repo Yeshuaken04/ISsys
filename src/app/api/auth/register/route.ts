@@ -20,5 +20,5 @@ export async function POST(request: Request) {
   if (!result.ok) {
     return NextResponse.json({ ok: false, message: result.message }, { status: 422 });
   }
-  return NextResponse.json({ ok: true, user: result.user });
+  return NextResponse.json({ ok: true, message: result.message }, { status: 201 });
 }

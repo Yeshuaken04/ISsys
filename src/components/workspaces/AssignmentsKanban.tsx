@@ -17,6 +17,12 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
   const { data } = useLiveOverview(initial);
   const toast = useToast();
   const [tasks, setTasks] = useState<ZoneTask[]>(initial.tasks);
+  // Pick up tasks added or changed elsewhere (new assignment form, other desks).
+  const [seen, setSeen] = useState(data.tasks);
+  if (seen !== data.tasks) {
+    setSeen(data.tasks);
+    setTasks(data.tasks);
+  }
   const [zoneFilter, setZoneFilter] = useState<string>("all");
 
   const filtered =
@@ -44,7 +50,7 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#1F7A8C]">
+          <p className="text-[11.5px] text-[#0A5C8A] font-medium">
             Work Assignments · 6 AVEN Zones
           </p>
           <h2 className="mt-1 font-display text-[clamp(1.6rem,3vw,2.1rem)] font-semibold text-[var(--fg-heading)]">
@@ -57,9 +63,9 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
             type="button"
             onClick={() => setZoneFilter("all")}
             className={cn(
-              "rounded-[2px] border px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.12em]",
+              "rounded-[4px] border px-3 py-1.5 text-[12px] font-medium",
               zoneFilter === "all"
-                ? "border-[#0B2A3A] bg-[#0B2A3A] text-[#F8F5EE]"
+                ? "border-[#14212B] bg-[#14212B] text-[#FFFFFF]"
                 : "border-[var(--hairline-strong)] text-[var(--fg-muted)]",
             )}
           >
@@ -71,9 +77,9 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
               type="button"
               onClick={() => setZoneFilter(z.slug)}
               className={cn(
-                "rounded-[2px] border px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.12em]",
+                "rounded-[4px] border px-3 py-1.5 text-[12px] font-medium",
                 zoneFilter === z.slug
-                  ? "border-[#0B2A3A] bg-[#0B2A3A] text-[#F8F5EE]"
+                  ? "border-[#14212B] bg-[#14212B] text-[#FFFFFF]"
                   : "border-[var(--hairline-strong)] text-[var(--fg-muted)]",
               )}
             >
@@ -87,17 +93,17 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
         {COLUMNS.map((col) => {
           const items = filtered.filter((t) => t.status === col.key);
           return (
-            <section key={col.key} className="surface-paper flex min-h-[420px] flex-col rounded-[14px] p-4">
+            <section key={col.key} className="surface-paper flex min-h-[420px] flex-col rounded-[10px] p-4">
               <div className="flex items-baseline justify-between border-b border-[var(--hairline)] pb-3">
                 <div>
                   <h3 className="font-display text-[16px] font-semibold text-[var(--fg-heading)]">
                     {col.label}
                   </h3>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+                  <p className="text-[11.5px] text-[var(--fg-muted)] font-medium">
                     {col.desc}
                   </p>
                 </div>
-                <span className="font-mono text-[12px] font-bold text-[#1F7A8C]">
+                <span className="font-mono text-[12px] font-bold text-[#0A5C8A]">
                   {items.length}
                 </span>
               </div>
@@ -108,13 +114,13 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
                     key={task.id}
                     className="rounded-[10px] border border-[var(--hairline)] bg-[var(--bg)]/60 p-3.5"
                   >
-                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
-                      <span className="text-[#1F7A8C]">{task.zoneName}</span>
+                    <div className="flex items-center justify-between gap-2 text-[11.5px] font-medium">
+                      <span className="text-[#0A5C8A]">{task.zoneName}</span>
                       <span
                         className={cn(
-                          "rounded-[2px] px-1.5 py-0.5 font-bold",
+                          "rounded-[4px] px-1.5 py-0.5 font-bold",
                           task.priority === "urgent"
-                            ? "bg-[#FF6B4A]/20 text-[#9E2E16]"
+                            ? "bg-[#F0B323]/20 text-[#7A5200]"
                             : "bg-[var(--surface-muted)] text-[var(--fg-muted)]",
                         )}
                       >
@@ -127,7 +133,7 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
                     <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--hairline)] pt-2.5">
                       <span className="flex items-center gap-2">
                         <span
-                          className="grid size-6 place-items-center rounded-[2px] font-display text-[10px] font-bold"
+                          className="grid size-6 place-items-center rounded-[4px] font-display text-[10px] font-bold"
                           style={avatarStyle(task.assigneeHue)}
                         >
                           {initials(task.assigneeName)}
@@ -146,7 +152,7 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
                         <button
                           type="button"
                           onClick={() => void move(task, "in_progress")}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-[4px] border border-[var(--hairline-strong)] py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] hover:border-[#1F7A8C]"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-[4px] border border-[var(--hairline-strong)] py-1.5 text-[11.5px] hover:border-[#0A5C8A] font-medium"
                         >
                           In Progress <ArrowRight className="size-3" />
                         </button>
@@ -155,9 +161,9 @@ export default function AssignmentsKanban({ initial }: { initial: OverviewPayloa
                         <button
                           type="button"
                           onClick={() => void move(task, "done")}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-[4px] bg-[#0B2A3A] py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[#F8F5EE]"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-[4px] bg-[#14212B] py-1.5 text-[11.5px] text-[#FFFFFF] font-medium"
                         >
-                          <CheckCircle2 className="size-3 text-[#7FC8B5]" /> Done
+                          <CheckCircle2 className="size-3 text-[#7DC4E4]" /> Done
                         </button>
                       ) : null}
                     </div>

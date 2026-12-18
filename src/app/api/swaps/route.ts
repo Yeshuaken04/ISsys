@@ -6,9 +6,14 @@ import {
   getOverview,
 } from "@/lib/data";
 
+import { requirePermission, requireSession } from "@/lib/guard";
+import { can } from "@/lib/rbac";
+
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const guard = await requirePermission("workforce.view");
+  if (!guard.ok) return guard.response;
   const overview = await getOverview();
   return NextResponse.json({ swaps: overview.swaps });
 }
@@ -20,6 +25,8 @@ export async function GET() {
  *   { action: "copy-week", startDate }
  */
 export async function POST(request: Request) {
+  const guard = await requireSession();
+  if (!guard.ok) return guard.response;
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -28,6 +35,9 @@ export async function POST(request: Request) {
   }
 
   const action = String(body.action ?? "");
+  if ((action === "decide" || action === "copy-week") && !can(guard.session.role, "workforce.manage")) {
+    return NextResponse.json({ ok: false, message: "Only supervisors can approve swaps or copy rosters." }, { status: 403 });
+  }
 
   if (action === "create") {
     if (typeof body.shiftId !== "number" || typeof body.targetWorkerId !== "number") {
