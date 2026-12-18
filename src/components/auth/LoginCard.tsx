@@ -71,12 +71,13 @@ export default function LoginCard() {
   const [role, setRole] = useState<RoleKey>("worker");
   const [method, setMethod] = useState<MethodKey>("qr");
   const [pin, setPin] = useState<string[]>(["", "", "", ""]);
-  const [email, setEmail] = useState("liza@aven-baybayincove.ph");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const pinRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const activeRole = ROLES.find((r) => r.key === role) ?? ROLES[0];
+  const effectiveMethod: MethodKey = activeRole.key === "worker" ? method : "email";
   const qr = useMemo(() => seededQr(`CR-1001-${activeRole.key}`, 21), [activeRole.key]);
 
   /** Real session sign-in — sets the httpOnly cookie via /api/auth/login. */
@@ -108,7 +109,7 @@ export default function LoginCard() {
     }
   };
 
-  /** Simulated badge methods map onto the demo staff accounts. */
+  /** Badge methods are worker-only simulations; staff roles use email + password. */
   const submit = (label: string) => {
     if (activeRole.key === "worker") {
       toast.push({
@@ -119,11 +120,12 @@ export default function LoginCard() {
       window.setTimeout(() => router.push(activeRole.destination), 700);
       return;
     }
-    const demo =
-      activeRole.key === "admin"
-        ? { email: "admin@is-system.demo", password: "admin123" }
-        : { email: "supervisor@is-system.demo", password: "super123" };
-    void signIn(demo.email, demo.password, label);
+    setMethod("email");
+    toast.push({
+      title: "Use your account",
+      description: "Supervisors and admins sign in with their registered email and password.",
+      tone: "info",
+    });
   };
 
   const handlePin = (index: number, raw: string) => {
@@ -270,7 +272,7 @@ export default function LoginCard() {
           </div>
 
           <div className="mt-5 flex flex-wrap gap-1.5">
-            {METHODS.map((item) => (
+            {(activeRole.key === "worker" ? METHODS : METHODS.filter((m) => m.key === "email")).map((item) => (
               <button
                 key={item.key}
                 type="button"
@@ -291,7 +293,7 @@ export default function LoginCard() {
 
           <div className="mt-6 min-h-[208px]">
             <AnimatePresence mode="wait">
-              {method === "qr" ? (
+              {effectiveMethod === "qr" ? (
                 <motion.div
                   key="qr"
                   initial={{ opacity: 0, y: 14 }}
@@ -337,7 +339,7 @@ export default function LoginCard() {
                 </motion.div>
               ) : null}
 
-              {method === "pin" ? (
+              {effectiveMethod === "pin" ? (
                 <motion.div
                   key="pin"
                   initial={{ opacity: 0, y: 14 }}
@@ -378,7 +380,7 @@ export default function LoginCard() {
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <p className="font-mono text-[10.5px] text-pearl-200/45">
-                      Demo PIN 1042
+                      Staff PIN — issued by the ops desk
                     </p>
                     <MagneticButton
                       onClick={() => submit("PIN credential")}
@@ -393,7 +395,7 @@ export default function LoginCard() {
                 </motion.div>
               ) : null}
 
-              {method === "rfid" ? (
+              {effectiveMethod === "rfid" ? (
                 <motion.div
                   key="rfid"
                   initial={{ opacity: 0, y: 14 }}
@@ -432,7 +434,7 @@ export default function LoginCard() {
                 </motion.div>
               ) : null}
 
-              {method === "email" ? (
+              {effectiveMethod === "email" ? (
                 <motion.form
                   key="email"
                   initial={{ opacity: 0, y: 14 }}
@@ -492,13 +494,15 @@ export default function LoginCard() {
             </AnimatePresence>
           </div>
 
-          <p className="mt-4 rounded-xl border border-white/10 bg-ocean-950/50 px-3.5 py-2.5 font-mono text-[10.5px] leading-relaxed text-pearl-200/60">
-            Demo accounts — admin@is-system.demo / admin123 ·
-            supervisor@is-system.demo / super123 · peopleops@is-system.demo / ops123
-          </p>
-
           <p className="mt-6 border-t border-white/8 pt-4 text-[12px] leading-relaxed text-pearl-200/55">
-            New community hire?{" "}
+            Don&apos;t have an account?{" "}
+            <Link
+              href="/signup"
+              className="font-semibold text-seafoam-200 underline decoration-seafoam-400/40 underline-offset-4"
+            >
+              Register here
+            </Link>
+            . New community hire?{" "}
             <Link
               href="/onboarding"
               className="font-semibold text-seafoam-200 underline decoration-seafoam-400/40 underline-offset-4"

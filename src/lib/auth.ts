@@ -5,11 +5,11 @@ import { isDbEnabled, rest } from "@/db";
 /**
  * IS SYSTEM session auth.
  *
- * Passwords are stored as salted SHA-256 digests (never plaintext). Sessions
- * are random bearer tokens mirrored into an httpOnly cookie. When Supabase is
- * configured they live in the `sessions` table (via PostgREST) so logins
- * survive across serverless instances; otherwise they fall back to a
- * per-process Map for local demo mode.
+ * Passwords are stored as salted SHA-256 digests (never plaintext). User
+ * accounts live in the Postgres `users` table (via PostgREST) so they
+ * survive deploys; sessions are random bearer tokens in the `sessions`
+ * table mirrored into an httpOnly cookie. When Supabase is not configured
+ * both fall back to per-process memory for local demo mode.
  */
 
 export type AuthRole = "admin" | "supervisor" | "staff";
@@ -37,36 +37,151 @@ function digest(salt: string, password: string): string {
   return createHash("sha256").update(`${salt}:${password}`).digest("hex");
 }
 
+function makeSalt(email: string): string {
+  return createHash("sha256").update(`salt:${email}`).digest("hex").slice(0, 16);
+}
+
 function account(email: string, name: string, role: AuthRole, title: string, password: string): Account {
-  const salt = createHash("sha256").update(`salt:${email}`).digest("hex").slice(0, 16);
+  const salt = makeSalt(email);
   return { email, name, role, title, salt, hash: digest(salt, password) };
 }
 
-/** Demo accounts — shown on /login as quick-fill chips. */
-export const DEMO_ACCOUNTS: { email: string; password: string; label: string }[] = [
-  { email: "admin@is-system.demo", password: "admin123", label: "Admin · AVEN Ops Desk" },
-  { email: "supervisor@is-system.demo", password: "super123", label: "Supervisor · Shift Lead" },
-  { email: "peopleops@is-system.demo", password: "ops123", label: "People Ops · HR" },
-];
-
-const ACCOUNTS: Account[] = [
+/**
+ * Built-in accounts seeded into the `users` table on first use. These are
+ * the resort's back-office logins — never displayed on the sign-in page.
+ */
+const SEED_ACCOUNTS: Account[] = [
   account("admin@is-system.demo", "Ate Liza Mendoza", "admin", "AVEN Operations Desk", "admin123"),
   account("supervisor@is-system.demo", "Kuya Jun Cabalza", "supervisor", "Shift Lead Console", "super123"),
   account("peopleops@is-system.demo", "Ramil Pangilinan", "staff", "People Ops & Privacy", "ops123"),
 ];
 
+interface UserRow {
+  email: string;
+  name: string;
+  role: string;
+  title: string;
+  salt: string;
+  hash: string;
+  active: boolean;
+}
+
+function rowToAccount(r: UserRow): Account {
+  return {
+    email: r.email,
+    name: r.name,
+    role: r.role as AuthRole,
+    title: r.title,
+    salt: r.salt,
+    hash: r.hash,
+  };
+}
+
 // globalThis survives Next.js dev-mode module duplication between route
 // handlers and server components. Used only when the DB is unavailable.
 const globalForAuth = globalThis as typeof globalThis & {
   __isSystemSessions?: Map<string, SessionUser>;
+  __isSystemUsers?: Map<string, Account>;
 };
 const memorySessions = (globalForAuth.__isSystemSessions ??= new Map());
+const memoryUsers = (globalForAuth.__isSystemUsers ??= new Map(
+  SEED_ACCOUNTS.map((a) => [a.email, a]),
+));
 
-export function verifyCredentials(email: string, password: string): AuthUser | null {
-  const found = ACCOUNTS.find((a) => a.email === email.trim().toLowerCase());
+let usersSeeded = false;
+
+/** Load accounts from Postgres; seed built-ins when the table is empty. */
+async function loadAccounts(): Promise<Account[] | null> {
+  if (!isDbEnabled) return null;
+  try {
+    const rows = await rest<UserRow[]>("users", {
+      query: "select=email,name,role,title,salt,hash,active",
+    });
+    if (rows.length === 0 && !usersSeeded) {
+      usersSeeded = true;
+      await rest("users", {
+        method: "POST",
+        prefer: "return=minimal",
+        body: SEED_ACCOUNTS.map((a) => ({
+          email: a.email,
+          name: a.name,
+          role: a.role,
+          title: a.title,
+          salt: a.salt,
+          hash: a.hash,
+        })),
+      });
+      return SEED_ACCOUNTS;
+    }
+    return rows.filter((r) => r.active).map(rowToAccount);
+  } catch {
+    // users table may not exist yet (migration pending) — memory fallback
+    return null;
+  }
+}
+
+export async function verifyCredentials(email: string, password: string): Promise<AuthUser | null> {
+  const clean = email.trim().toLowerCase();
+  const dbAccounts = await loadAccounts();
+  const found = dbAccounts
+    ? dbAccounts.find((a) => a.email === clean)
+    : memoryUsers.get(clean);
   if (!found) return null;
   if (digest(found.salt, password) !== found.hash) return null;
   return { email: found.email, name: found.name, role: found.role, title: found.title };
+}
+
+export interface RegisterInput {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export type RegisterResult =
+  | { ok: true; user: AuthUser }
+  | { ok: false; message: string };
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Public self-registration — always creates a staff-level account. */
+export async function registerUser(input: RegisterInput): Promise<RegisterResult> {
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const email = input.email.trim().toLowerCase();
+  const password = input.password;
+
+  if (name.length < 2) return { ok: false, message: "Please enter your full name." };
+  if (!EMAIL_RE.test(email)) return { ok: false, message: "Please enter a valid email address." };
+  if (password.length < 8) return { ok: false, message: "Password must be at least 8 characters." };
+
+  const salt = makeSalt(email);
+  const hash = digest(salt, password);
+  const title = "Resort Staff";
+
+  if (isDbEnabled) {
+    try {
+      const existing = await rest<UserRow[]>("users", {
+        query: `email=eq.${encodeURIComponent(email)}&select=email&limit=1`,
+      });
+      if (existing.length > 0) {
+        return { ok: false, message: "An account with this email already exists." };
+      }
+      await rest("users", {
+        method: "POST",
+        prefer: "return=minimal",
+        body: { email, name, role: "staff", title, salt, hash },
+      });
+      return { ok: true, user: { email, name, role: "staff", title } };
+    } catch {
+      // users table unreachable (migration pending) — memory fallback below
+    }
+  }
+
+  if (memoryUsers.has(email)) {
+    return { ok: false, message: "An account with this email already exists." };
+  }
+  const user: Account = { email, name, role: "staff", title, salt, hash };
+  memoryUsers.set(email, user);
+  return { ok: true, user: { email, name, role: "staff", title } };
 }
 
 export async function createSession(user: AuthUser): Promise<{ token: string; expiresAt: number }> {

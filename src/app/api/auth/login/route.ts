@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, message: "Malformed payload." }, { status: 400 });
   }
 
-  const user = verifyCredentials(body.email ?? "", body.password ?? "");
+  const user = await verifyCredentials(body.email ?? "", body.password ?? "");
   if (!user) {
     return NextResponse.json(
       { ok: false, message: "Invalid email or password." },
