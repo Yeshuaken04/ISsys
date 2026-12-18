@@ -1,0 +1,60 @@
+import { NextResponse } from "next/server";
+import {
+  approveAllPending,
+  getOverview,
+  optimizeShifts,
+  updateShiftStatus,
+} from "@/lib/data";
+import type { ShiftStatus } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+const VALID: ShiftStatus[] = ["scheduled", "approved", "swap_requested", "conflict"];
+
+export async function GET() {
+  const overview = await getOverview();
+  return NextResponse.json({
+    generatedAt: overview.generatedAt,
+    fairness: overview.fairness,
+    shifts: overview.shifts,
+  });
+}
+
+export async function PATCH(request: Request) {
+  let body: {
+    id?: number;
+    status?: string;
+    action?: "approve_all" | "optimize";
+  };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ ok: false, message: "Malformed payload." }, { status: 400 });
+  }
+
+  if (body.action === "approve_all") {
+    const result = await approveAllPending();
+    return NextResponse.json({
+      ok: result.ok,
+      message: result.ok
+        ? `Approved ${result.approved} pending shift${result.approved === 1 ? "" : "s"}.`
+        : "Bulk approval failed.",
+      approved: result.approved,
+    });
+  }
+
+  if (body.action === "optimize") {
+    const result = await optimizeShifts();
+    return NextResponse.json(result);
+  }
+
+  if (typeof body.id !== "number" || !VALID.includes(body.status as ShiftStatus)) {
+    return NextResponse.json(
+      { ok: false, message: "A shift id and a valid status are required." },
+      { status: 422 },
+    );
+  }
+
+  const result = await updateShiftStatus(body.id, body.status as ShiftStatus);
+  return NextResponse.json(result, { status: result.ok ? 200 : 422 });
+}

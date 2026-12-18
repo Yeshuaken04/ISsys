@@ -1,0 +1,445 @@
+@import "tailwindcss";
+@config "../../tailwind.config.ts";
+
+/* ------------------------------------------------------------------ */
+/* IS SYSTEM — "The Tide Line" Editorial Design System              */
+/* ------------------------------------------------------------------ */
+:root {
+  --deep-tide: #0b2a3a;
+  --lagoon: #1f7a8c;
+  --reef-mint: #7fc8b5;
+  --sand: #efe3cc;
+  --foam: #f8f5ee;
+  --coral: #ff6b4a;
+  --coral-ink: #c73e20; /* AA contrast on #EFE3CC and #F8F5EE */
+  --kelp: #1e3b2f;
+  --ink: #0a1a22;
+
+  /* Semantic surface tokens (Light: Sun-Bleached Sand) */
+  --bg: #efe3cc;
+  --surface: #f8f5ee;
+  --surface-elevated: #fbf8f1;
+  --surface-muted: #e5d6ba;
+  --fg: #0a1a22;
+  --fg-heading: #0b2a3a;
+  --fg-muted: #39505c;
+  --hairline: rgba(11, 42, 58, 0.13);
+  --hairline-strong: rgba(11, 42, 58, 0.26);
+  --shadow-tint: rgba(11, 42, 58, 0.18);
+}
+
+[data-theme="dark"] {
+  --bg: #081d28;
+  --surface: #0b2a3a;
+  --surface-elevated: #103548;
+  --surface-muted: #1e3b2f;
+  --fg: #f8f5ee;
+  --fg-heading: #efe3cc;
+  --fg-muted: #b8ced6;
+  --hairline: rgba(239, 227, 204, 0.14);
+  --hairline-strong: rgba(239, 227, 204, 0.28);
+  --shadow-tint: rgba(4, 15, 22, 0.65);
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--fg);
+  }
+
+  html.lenis-active {
+    scroll-behavior: auto;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+    overflow-x: hidden;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "kern" 1, "liga" 1;
+    transition: background-color 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  ::selection {
+    background: rgba(255, 107, 74, 0.28);
+    color: #0b2a3a;
+  }
+
+  [data-theme="dark"] ::selection {
+    background: rgba(127, 200, 181, 0.35);
+    color: #f8f5ee;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--coral);
+    outline-offset: 3px;
+    border-radius: 3px;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-fraunces), Georgia, ui-serif, serif;
+    font-variation-settings: "SOFT" 72, "WONK" 1;
+    letter-spacing: -0.025em;
+  }
+
+  blockquote,
+  q {
+    hanging-punctuation: first last;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(31, 122, 140, 0.42) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgba(31, 122, 140, 0.38);
+    border-radius: 2px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Keyframes                                                           */
+/* ------------------------------------------------------------------ */
+@keyframes marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) rotate(1deg);
+  }
+}
+
+@keyframes wave {
+  0%,
+  100% {
+    transform: translate3d(-1.5%, 0, 0);
+  }
+  50% {
+    transform: translate3d(1.5%, -3px, 0);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.8;
+  }
+  80%,
+  100% {
+    transform: scale(2.05);
+    opacity: 0;
+  }
+}
+
+@keyframes buoy-bob {
+  0%,
+  100% {
+    transform: translateY(-5px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(5px) rotate(3deg);
+  }
+}
+
+@keyframes bubble-rise {
+  0% {
+    transform: translateY(0) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(-160px) scale(1.1);
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tactile Editorial Utilities                                         */
+/* ------------------------------------------------------------------ */
+@layer utilities {
+  .surface-paper {
+    background-color: var(--surface);
+    border: 1px solid var(--hairline);
+    box-shadow: 0 1px 0 var(--hairline), 0 18px 40px -24px var(--shadow-tint);
+    background-image: radial-gradient(
+      rgba(11, 42, 58, 0.03) 0.75px,
+      transparent 0.75px
+    );
+    background-size: 16px 16px;
+  }
+
+  .surface-sand {
+    background-color: var(--bg);
+    background-image: radial-gradient(
+        rgba(11, 42, 58, 0.04) 0.75px,
+        transparent 0.75px
+      ),
+      linear-gradient(180deg, rgba(248, 245, 238, 0.35), transparent 45%);
+    background-size: 18px 18px, 100% 100%;
+  }
+
+  .surface-tide {
+    background-color: #0b2a3a;
+    color: #f8f5ee;
+    border: 1px solid rgba(239, 227, 204, 0.14);
+    box-shadow: 0 24px 54px -26px rgba(5, 20, 29, 0.65);
+  }
+
+  .surface-kelp {
+    background-color: #1e3b2f;
+    color: #f8f5ee;
+    border: 1px solid rgba(127, 200, 181, 0.2);
+  }
+
+  /* Deep Tide tactile plate (guarantees crisp light-ink contrast on sand & dark themes) */
+  .glass {
+    background-color: #0b2a3a;
+    color: #f8f5ee;
+    border: 1px solid rgba(239, 227, 204, 0.16);
+    box-shadow: 0 1px 0 rgba(11, 42, 58, 0.12), 0 22px 48px -26px rgba(11, 42, 58, 0.45);
+  }
+
+  .glass-soft {
+    background-color: #103548;
+    color: #f8f5ee;
+    border: 1px solid rgba(239, 227, 204, 0.14);
+  }
+
+  .glass-deep {
+    background-color: #0b2a3a;
+    color: #f8f5ee;
+    border: 1px solid rgba(239, 227, 204, 0.16);
+    box-shadow: 0 24px 56px -26px rgba(5, 20, 29, 0.65);
+  }
+
+  /* Film grain overlay — subtle, tactile, zero pointer interception */
+  .film-grain {
+    position: relative;
+  }
+  .film-grain::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 180;
+    opacity: 0.04;
+    mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
+  }
+  [data-theme="dark"] .film-grain::after {
+    opacity: 0.055;
+    mix-blend-mode: screen;
+  }
+
+  /* Stamped "Tide Tag" editorial badge */
+  .tide-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.28rem 0.7rem;
+    border: 1px dashed var(--hairline-strong);
+    border-radius: 2px;
+    background-color: var(--surface);
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    box-shadow: 2px 3px 0 rgba(11, 42, 58, 0.11);
+  }
+
+  /* Duotone Deep Tide <-> Sand photography grade */
+  .duotone-aven {
+    filter: contrast(1.04) saturate(0.86) sepia(0.14);
+    transition: filter 480ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .group:hover .duotone-aven {
+    filter: contrast(1.07) saturate(1.02) sepia(0.05);
+  }
+
+  .editorial-numeral {
+    font-family: var(--font-fraunces), Georgia, serif;
+    font-variation-settings: "SOFT" 100, "WONK" 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.04em;
+    line-height: 0.92;
+  }
+
+  .hairline-t {
+    border-top: 1px solid var(--hairline);
+  }
+  .hairline-b {
+    border-bottom: 1px solid var(--hairline);
+  }
+  .hairline {
+    border: 1px solid var(--hairline);
+  }
+
+  .mask-fade-x {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 7%,
+      #000 93%,
+      transparent
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 7%,
+      #000 93%,
+      transparent
+    );
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shimmer-base {
+    position: relative;
+    overflow: hidden;
+  }
+  .shimmer-base::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      100deg,
+      transparent 20%,
+      rgba(31, 122, 140, 0.14) 50%,
+      transparent 80%
+    );
+    animation: shimmer 1.9s ease-in-out infinite;
+  }
+
+  .perspective-1200 {
+    perspective: 1200px;
+  }
+  .preserve-3d {
+    transform-style: preserve-3d;
+  }
+
+  /* Tide-line animated underline on input focus */
+  .tide-input {
+    border: 0;
+    border-bottom: 1.5px solid var(--hairline-strong);
+    border-radius: 2px 2px 0 0;
+    background-color: transparent;
+    transition: border-color 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .tide-input:focus {
+    border-bottom-color: var(--coral);
+    outline: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Motion accessibility                                                */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.split-line {
+  overflow: hidden;
+  padding-bottom: 0.08em;
+}
+
+@keyframes accordion-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-accordion-content-height);
+    opacity: 1;
+  }
+}
+@keyframes accordion-up {
+  from {
+    height: var(--radix-accordion-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+.acc-content[data-state="open"] {
+  animation: accordion-down 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.acc-content[data-state="closed"] {
+  animation: accordion-up 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ */
+/* Presentation Mask Mode (RA 10173 demo safeguard)                    */
+/* Blurs anything tagged .maskable while data-mask="on" is set on <html> */
+/* ------------------------------------------------------------------ */
+[data-mask="on"] .maskable {
+  filter: blur(6px);
+  user-select: none;
+  transition: filter 200ms ease;
+}
+[data-mask="on"] .maskable img,
+[data-mask="on"] img.maskable {
+  filter: blur(8px) saturate(0.4);
+}

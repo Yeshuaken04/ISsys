@@ -1,0 +1,15 @@
+import type { Metadata } from "next";
+import ZoneMapWorkspace from "@/components/workspaces/ZoneMapWorkspace";
+import { getOverview } from "@/lib/data";
+
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Resort Zone Map",
+};
+
+export default async function Page() {
+  const overview = await getOverview();
+  return <ZoneMapWorkspace initial={overview} />;
+}

@@ -1,0 +1,1434 @@
+import {
+  RESORT,
+  applicantSeeds,
+  broadcastSeeds,
+  build30DayTrend,
+  buildAttendanceSeeds,
+  buildShiftSeeds,
+  correctionSeeds,
+  evaluationSeeds,
+  taskSeeds,
+  workerSeeds,
+  zoneBySlug,
+  zoneSeeds,
+} from "./seed-data";
+import type {
+  Applicant,
+  AttendanceRecord,
+  AttendanceRow,
+  AttendanceStatus,
+  AuditEntry,
+  Broadcast,
+  ClockPayload,
+  ClockResult,
+  ConsentRecord,
+  CorrectionRequest,
+  DataSubjectRequest,
+  Department,
+  Dialect,
+  Evaluation,
+  OverviewPayload,
+  OverviewStats,
+  PendingRegistration,
+  PrivacyPayload,
+  PunchMethod,
+  ShiftCard,
+  ShiftStatus,
+  Worker,
+  Zone,
+  ZoneKind,
+  ZoneTask,
+} from "./types";
+import {
+  AUTO_TOGGLE_MIN_MS,
+  DedupeCache,
+  isTooSoonForToggle,
+  parseQrCredential,
+  validateBarcode,
+} from "./scanner";
+import { checkGeofence, computeFairness, round, zoneCenter } from "./utils";
+
+/**
+ * IS SYSTEM · demo data layer.
+ *
+ * In-memory store seeded deterministically from `seed-data.ts`. No database or
+ * env vars required — `npm install && npm run dev` just works. Mutations live
+ * for the lifetime of the server process; call `resetDemoData()` (or POST
+ * /api/reset) to restore the seed. A Postgres/Drizzle adapter can slot in
+ * behind these same function signatures later.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Store row shapes (serialisable, mirror the retired Drizzle schema)  */
+/* ------------------------------------------------------------------ */
+
+interface ShiftRow {
+  id: number;
+  workerId: number;
+  zoneSlug: string;
+  title: string;
+  shiftDate: string;
+  startTime: string;
+  endTime: string;
+  status: ShiftStatus;
+  note: string;
+  sortIndex: number;
+}
+
+interface CorrectionRow {
+  id: number;
+  workerId: number;
+  attendanceDate: string;
+  requestedIn: string;
+  requestedOut: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+}
+
+interface TaskRow {
+  id: number;
+  title: string;
+  zoneSlug: string;
+  assigneeId: number;
+  status: "todo" | "in_progress" | "done";
+  priority: "urgent" | "normal" | "low";
+  dueTime: string;
+}
+
+interface EvalRow {
+  id: number;
+  workerId: number;
+  reviewer: string;
+  period: string;
+  rating: number;
+  punctuality: number;
+  teamwork: number;
+  guestCare: number;
+  summary: string;
+  createdAt: string;
+}
+
+interface Store {
+  workers: Worker[];
+  attendance: AttendanceRecord[];
+  shifts: ShiftRow[];
+  corrections: CorrectionRow[];
+  tasks: TaskRow[];
+  evaluations: EvalRow[];
+  applicants: Applicant[];
+  broadcasts: Broadcast[];
+  registrations: PendingRegistration[];
+  consents: ConsentRecord[];
+  dsrRequests: DataSubjectRequest[];
+  auditLog: AuditEntry[];
+  punchCache: DedupeCache;
+  nextId: { attendance: number; shifts: number; corrections: number; tasks: number; evaluations: number; applicants: number; broadcasts: number; workers: number; registrations: number; consents: number; dsr: number; audit: number };
+}
+
+/* ------------------------------------------------------------------ */
+/* Seeding                                                             */
+/* ------------------------------------------------------------------ */
+
+function isoDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function buildStore(): Store {
+  const now = new Date();
+
+  const workers: Worker[] = workerSeeds.map((w, i) => ({
+    id: i + 1,
+    ...w,
+    joinedAt: new Date(
+      now.getFullYear() - Math.floor(w.tenureMonths / 12),
+      now.getMonth(),
+      14,
+    ).toISOString(),
+  })) as Worker[];
+
+  const codeToId = new Map(workers.map((w) => [w.code, w.id]));
+
+  const attendance: AttendanceRecord[] = buildAttendanceSeeds(now).map((a, i) => ({
+    id: i + 1,
+    workerId: a.workerId,
+    zoneSlug: a.zoneSlug,
+    clockInAt: a.clockInAt.toISOString(),
+    clockOutAt: a.clockOutAt ? a.clockOutAt.toISOString() : null,
+    status: a.status,
+    hours: a.hours,
+    breakMinutes: a.breakMinutes,
+    otApproved: a.otApproved,
+    latitude: a.latitude,
+    longitude: a.longitude,
+    withinGeofence: a.withinGeofence,
+    method: a.method,
+    note: a.note,
+  }));
+
+  const shifts: ShiftRow[] = buildShiftSeeds(now).map((s, i) => ({
+    id: i + 1,
+    workerId: s.workerId || (codeToId.get(s.workerCode) ?? 1),
+    zoneSlug: s.zoneSlug,
+    title: s.title,
+    shiftDate: s.shiftDate,
+    startTime: s.startTime,
+    endTime: s.endTime,
+    status: s.status,
+    note: s.note,
+    sortIndex: s.sortIndex ?? i,
+  }));
+
+  const corrections: CorrectionRow[] = correctionSeeds.map((c, i) => ({
+    id: i + 1,
+    workerId: codeToId.get(c.workerCode) ?? 1,
+    attendanceDate: c.attendanceDate,
+    requestedIn: c.requestedIn,
+    requestedOut: c.requestedOut,
+    reason: c.reason,
+    status: c.status,
+    createdAt: new Date(now.getTime() - (i + 2) * 47 * 60_000).toISOString(),
+  }));
+
+  const tasks: TaskRow[] = taskSeeds.map((t, i) => ({
+    id: i + 1,
+    title: t.title,
+    zoneSlug: t.zoneSlug,
+    assigneeId: codeToId.get(t.workerCode) ?? 1,
+    status: t.status,
+    priority: t.priority,
+    dueTime: t.dueTime,
+  }));
+
+  const evaluations: EvalRow[] = evaluationSeeds.map((e, i) => ({
+    id: i + 1,
+    workerId: codeToId.get(e.workerCode) ?? 1,
+    reviewer: e.reviewer,
+    period: e.period,
+    rating: e.rating,
+    punctuality: e.punctuality,
+    teamwork: e.teamwork,
+    guestCare: e.guestCare,
+    summary: e.summary,
+    createdAt: new Date(now.getTime() - (i + 3) * 26 * 3_600_000).toISOString(),
+  }));
+
+  const applicants: Applicant[] = applicantSeeds.map((a, i) => ({
+    id: i + 1,
+    ...a,
+  }));
+
+  const broadcasts: Broadcast[] = broadcastSeeds.map((b, i) => ({
+    id: i + 1,
+    severity: b.severity,
+    title: b.title,
+    body: b.body,
+    zoneSlug: b.zoneSlug,
+    author: b.author,
+    createdAt: new Date(now.getTime() - (i + 1) * 33 * 60_000).toISOString(),
+  }));
+
+  const registrations: PendingRegistration[] = [
+    {
+      id: 1, token: "invite-demo-001", fullName: "Rhea Ann Dela Cruz",
+      phone: "+63 917 555 0142", email: "rhea.dcruz@example.ph",
+      role: "Villa Attendant", department: "Housekeeping", zoneSlug: "rooms",
+      barangay: "Brgy. Look", emergencyContact: "Mang Tino Dela Cruz · 0917 555 8890",
+      certifications: ["TESDA Housekeeping NC II"],
+      photoConsent: true, dataConsent: true, sensitiveConsent: false,
+      privacyNoticeVersion: "v1.2", status: "pending", reviewerNote: "",
+      submittedAt: new Date(now.getTime() - 26 * 3_600_000).toISOString(),
+    },
+    {
+      id: 2, token: "invite-demo-002", fullName: "Marco Antonio Reyes",
+      phone: "+63 918 555 0117", email: "marco.reyes@example.ph",
+      role: "Apprentice Boatman", department: "Boatman", zoneSlug: "boats",
+      barangay: "Sitio Lawis", emergencyContact: "Aling Nena Reyes · 0918 555 3301",
+      certifications: ["Barangay Boat Operator Card"],
+      photoConsent: false, dataConsent: true, sensitiveConsent: false,
+      privacyNoticeVersion: "v1.2", status: "pending", reviewerNote: "",
+      submittedAt: new Date(now.getTime() - 9 * 3_600_000).toISOString(),
+    },
+    {
+      id: 3, token: "invite-demo-003", fullName: "Divine Grace Lim",
+      phone: "+63 905 555 0164", email: "divine.lim@example.ph",
+      role: "Pool Attendant", department: "Waiter", zoneSlug: "pool",
+      barangay: "Sitio Dalampasigan", emergencyContact: "Tatoy Lim · 0905 555 7742",
+      certifications: [],
+      photoConsent: true, dataConsent: true, sensitiveConsent: true,
+      privacyNoticeVersion: "v1.2", status: "changes_requested",
+      reviewerNote: "Please attach your barangay clearance — blurred photo on file.",
+      submittedAt: new Date(now.getTime() - 3 * 24 * 3_600_000).toISOString(),
+    },
+    {
+      id: 4, token: "invite-demo-004", fullName: "Sherwin Flores",
+      phone: "+63 927 555 0198", email: "sherwin.flores@example.ph",
+      role: "Commis Cook", department: "Kitchen", zoneSlug: "kitchen",
+      barangay: "Brgy. Look", emergencyContact: "Nanay Lorna Flores · 0927 555 4410",
+      certifications: ["Food Handler's Certificate"],
+      photoConsent: true, dataConsent: true, sensitiveConsent: false,
+      privacyNoticeVersion: "v1.2", status: "approved", reviewerNote: "",
+      submittedAt: new Date(now.getTime() - 6 * 24 * 3_600_000).toISOString(),
+      workerId: 41, employeeCode: "AV-1041",
+    },
+  ];
+
+  const consents: ConsentRecord[] = workerSeeds.slice(0, 14).map((w, i) => ({
+    id: i + 1,
+    workerId: i + 1,
+    workerName: w.fullName,
+    kind: "data_processing" as const,
+    version: "v1.2",
+    grantedAt: new Date(now.getTime() - (300 + i * 11) * 24 * 3_600_000).toISOString(),
+    withdrawnAt: null,
+  }));
+  consents.push(
+    { id: 15, workerId: 6, workerName: workerSeeds[5].fullName, kind: "photo_use", version: "v1.2", grantedAt: new Date(now.getTime() - 280 * 24 * 3_600_000).toISOString(), withdrawnAt: new Date(now.getTime() - 12 * 24 * 3_600_000).toISOString() },
+    { id: 16, workerId: 9, workerName: workerSeeds[8].fullName, kind: "photo_use", version: "v1.2", grantedAt: new Date(now.getTime() - 200 * 24 * 3_600_000).toISOString(), withdrawnAt: null },
+    { id: 17, workerId: 12, workerName: workerSeeds[11].fullName, kind: "sensitive_fields", version: "v1.1", grantedAt: new Date(now.getTime() - 190 * 24 * 3_600_000).toISOString(), withdrawnAt: null },
+    { id: 18, workerId: 3, workerName: workerSeeds[2].fullName, kind: "data_processing", version: "v1.0", grantedAt: new Date(now.getTime() - 400 * 24 * 3_600_000).toISOString(), withdrawnAt: new Date(now.getTime() - 30 * 24 * 3_600_000).toISOString() },
+  );
+
+  const dsrRequests: DataSubjectRequest[] = [
+    { id: 1, workerId: 6, workerName: workerSeeds[5].fullName, kind: "access", detail: "Request copy of all personal data held under employee 201.", status: "in_review", dueDate: "2026-12-28", createdAt: new Date(now.getTime() - 5 * 24 * 3_600_000).toISOString() },
+    { id: 2, workerId: 14, workerName: workerSeeds[13].fullName, kind: "rectification", detail: "Emergency contact number is outdated — please update to 0917 555 6620.", status: "received", dueDate: "2026-12-30", createdAt: new Date(now.getTime() - 2 * 24 * 3_600_000).toISOString() },
+    { id: 3, workerId: 22, workerName: workerSeeds[21].fullName, kind: "erasure", detail: "Former employee requesting deletion of records per RA 10173.", status: "fulfilled", dueDate: "2026-11-15", createdAt: new Date(now.getTime() - 40 * 24 * 3_600_000).toISOString() },
+  ];
+
+  const auditLog: AuditEntry[] = [
+    { id: 1, actor: "Ate Liza Mendoza", action: "approve", entity: "registration", entityId: "AV-1041", detail: "Approved Sherwin Flores → Commis Cook, Kitchen", createdAt: new Date(now.getTime() - 5 * 24 * 3_600_000).toISOString() },
+    { id: 2, actor: "System", action: "punch", entity: "attendance", entityId: "AV-1001", detail: "Mang Berto clocked in · boats zone · within geofence", createdAt: new Date(now.getTime() - 4 * 3_600_000).toISOString() },
+    { id: 3, actor: "People Ops", action: "consent_withdraw", entity: "consent", entityId: "AV-1006", detail: "Photo use consent withdrawn — avatar switched to initials", createdAt: new Date(now.getTime() - 12 * 24 * 3_600_000).toISOString() },
+    { id: 4, actor: "Admin", action: "export", entity: "report", entityId: "attendance-2026-12", detail: "Exported attendance CSV (40 workers, 30 days)", createdAt: new Date(now.getTime() - 2 * 24 * 3_600_000).toISOString() },
+    { id: 5, actor: "System", action: "import", entity: "import_batch", entityId: "IMP-0091", detail: "Imported 12 certification records (batch undo window active)", createdAt: new Date(now.getTime() - 3 * 24 * 3_600_000).toISOString() },
+    { id: 6, actor: "Ate Liza Mendoza", action: "edit", entity: "worker", entityId: "AV-1013", detail: "Updated Dexter's emergency contact & cert expiry", createdAt: new Date(now.getTime() - 26 * 3_600_000).toISOString() },
+    { id: 7, actor: "System", action: "view", entity: "privacy_notice", entityId: "v1.2", detail: "Privacy notice v1.2 published to all employee portals", createdAt: new Date(now.getTime() - 60 * 24 * 3_600_000).toISOString() },
+  ];
+
+  return {
+    workers,
+    attendance,
+    shifts,
+    corrections,
+    tasks,
+    evaluations,
+    applicants,
+    broadcasts,
+    registrations,
+    consents,
+    dsrRequests,
+    auditLog,
+    punchCache: new DedupeCache(3000),
+    nextId: {
+      attendance: attendance.length + 1,
+      shifts: shifts.length + 1,
+      corrections: corrections.length + 1,
+      tasks: tasks.length + 1,
+      evaluations: evaluations.length + 1,
+      applicants: applicants.length + 1,
+      broadcasts: broadcasts.length + 1,
+      workers: workers.length + 1,
+      registrations: registrations.length + 1,
+      consents: consents.length + 1,
+      dsr: dsrRequests.length + 1,
+      audit: auditLog.length + 1,
+    },
+  };
+}
+
+let store: Store | null = null;
+
+function ensureSeeded(): void {
+  if (!store) store = buildStore();
+}
+
+/** Restore the deterministic demo dataset (used by /api/reset and Settings). */
+export function resetDemoData(): void {
+  store = buildStore();
+}
+
+const PRIVACY_NOTICE_VERSION = "v1.2";
+const DPO_CONTACT = "privacy@aven-demo.example · Brgy. Look MDRRMO Desk, Mon–Fri 8:00–17:00";
+
+function logAudit(
+  actor: string,
+  action: AuditEntry["action"],
+  entity: string,
+  entityId: string,
+  detail: string,
+): void {
+  ensureSeeded();
+  const s = store!;
+  s.auditLog.unshift({
+    id: s.nextId.audit++,
+    actor,
+    action,
+    entity,
+    entityId,
+    detail,
+    createdAt: new Date().toISOString(),
+  });
+  if (s.auditLog.length > 300) s.auditLog.length = 300;
+}
+
+/* ------------------------------------------------------------------ */
+/* Mappers                                                             */
+/* ------------------------------------------------------------------ */
+
+function buildZones(attendanceRows: AttendanceRow[]): Zone[] {
+  return zoneSeeds
+    .map((z, i) => {
+      const zAtt = attendanceRows.filter((a) => a.zoneSlug === z.slug);
+      return {
+        id: i + 1,
+        slug: z.slug,
+        name: z.name,
+        kind: z.kind as ZoneKind,
+        capacity: z.capacity,
+        posX: z.posX,
+        posZ: z.posZ,
+        radiusM: z.radiusM,
+        accent: z.accent,
+        onDuty: zAtt.filter(
+          (a) =>
+            (a.status === "present" ||
+              a.status === "late" ||
+              a.status === "overtime") &&
+            a.clockOutAt === null,
+        ).length,
+        onBreak: zAtt.filter((a) => a.status === "break").length,
+        lateCount: zAtt.filter((a) => a.status === "late").length,
+      };
+    })
+    .sort((a, b) => a.id - b.id);
+}
+
+function buildShiftCards(
+  shiftRows: ShiftRow[],
+  workerMap: Map<number, Worker>,
+): ShiftCard[] {
+  return shiftRows
+    .map((s) => {
+      const w = workerMap.get(s.workerId);
+      return {
+        id: s.id,
+        workerId: s.workerId,
+        workerName: w?.fullName ?? "Unassigned",
+        workerCode: w?.code ?? "—",
+        department: (w?.department ?? "Front Desk") as Department,
+        zoneSlug: s.zoneSlug,
+        title: s.title,
+        shiftDate: s.shiftDate,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        status: s.status,
+        note: s.note,
+        sortIndex: s.sortIndex,
+        avatarHue: w?.avatarHue ?? 188,
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.sortIndex - b.sortIndex || a.startTime.localeCompare(b.startTime),
+    );
+}
+
+function buildStats(
+  attRows: AttendanceRow[],
+  shiftCards: ShiftCard[],
+  workerList: Worker[],
+  fairnessIndex: number,
+  activeBroadcasts: number,
+): OverviewStats {
+  const onSite = attRows.filter(
+    (a) =>
+      (a.status === "present" || a.status === "late" || a.status === "overtime") &&
+      a.clockOutAt === null,
+  ).length;
+  const hoursTracked = attRows.reduce((acc, a) => acc + a.hours, 0);
+  const rateByWorker = new Map(workerList.map((w) => [w.id, w.hourlyRate]));
+  const incomeSecured = round(
+    attRows.reduce(
+      (acc, a) => acc + a.hours * (rateByWorker.get(a.workerId) ?? 78.5),
+      0,
+    ),
+    2,
+  );
+  const localCount = workerList.filter(
+    (w) =>
+      w.barangay.includes("Look") ||
+      w.barangay.includes("Dalampasigan") ||
+      w.barangay.includes("Lawis"),
+  ).length;
+  const avgPunctuality = workerList.length
+    ? round(
+        workerList.reduce((acc, w) => acc + w.punctualityScore, 0) /
+          workerList.length,
+        1,
+      )
+    : 94.3;
+
+  return {
+    onSite,
+    scheduled: shiftCards.length,
+    late: attRows.filter((a) => a.status === "late").length,
+    absent: attRows.filter((a) => a.status === "absent").length,
+    overtime: attRows.filter((a) => a.status === "overtime").length,
+    onLeave: attRows.filter((a) => a.status === "on_leave").length,
+    onBreak: attRows.filter((a) => a.status === "break").length,
+    hoursTracked: round(hoursTracked, 1),
+    incomeSecured,
+    fairnessIndex,
+    punctualityRate: avgPunctuality,
+    localHirePct: workerList.length
+      ? round((localCount / workerList.length) * 100, 1)
+      : 92.5,
+    guestToStaff: onSite > 0 ? round(164 / onSite, 1) : 0,
+    activeBroadcasts,
+    shiftsTodayTotal: 1247 + attRows.length,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Read model                                                          */
+/* ------------------------------------------------------------------ */
+
+export async function getOverview(): Promise<OverviewPayload> {
+  ensureSeeded();
+  const s = store!;
+  const now = new Date();
+
+  const workerList = s.workers;
+  const workerMap = new Map(workerList.map((w) => [w.id, w]));
+  const zoneName = new Map(zoneSeeds.map((z) => [z.slug, z.name]));
+
+  const attendanceRows: AttendanceRow[] = [...s.attendance]
+    .sort((a, b) => b.clockInAt.localeCompare(a.clockInAt))
+    .map((rec) => {
+      const w = workerMap.get(rec.workerId);
+      return {
+        ...rec,
+        workerName: w?.fullName ?? "Unknown worker",
+        workerCode: w?.code ?? "—",
+        role: w?.role ?? "—",
+        department: (w?.department ?? "Front Desk") as Department,
+        barangay: w?.barangay ?? "Brgy. Look",
+        zoneName: zoneName.get(rec.zoneSlug) ?? rec.zoneSlug,
+        avatarHue: w?.avatarHue ?? 188,
+      };
+    });
+
+  const zoneList = buildZones(attendanceRows);
+  const shiftCards = buildShiftCards(s.shifts, workerMap);
+  const fairness = computeFairness(shiftCards, zoneList, workerList);
+
+  const correctionList: CorrectionRequest[] = [...s.corrections]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((c) => {
+      const w = workerMap.get(c.workerId);
+      return {
+        id: c.id,
+        workerId: c.workerId,
+        workerName: w?.fullName ?? "Worker",
+        workerCode: w?.code ?? "—",
+        attendanceDate: c.attendanceDate,
+        requestedIn: c.requestedIn,
+        requestedOut: c.requestedOut,
+        reason: c.reason,
+        status: c.status,
+        createdAt: c.createdAt,
+      };
+    });
+
+  const taskList: ZoneTask[] = s.tasks.map((t) => {
+    const w = workerMap.get(t.assigneeId);
+    return {
+      id: t.id,
+      title: t.title,
+      zoneSlug: t.zoneSlug,
+      zoneName: zoneName.get(t.zoneSlug) ?? t.zoneSlug,
+      assigneeId: t.assigneeId,
+      assigneeName: w?.fullName ?? "Crew",
+      assigneeHue: w?.avatarHue ?? 188,
+      status: t.status,
+      priority: t.priority,
+      dueTime: t.dueTime,
+    };
+  });
+
+  const evalList: Evaluation[] = [...s.evaluations]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((e) => {
+      const w = workerMap.get(e.workerId);
+      return {
+        id: e.id,
+        workerId: e.workerId,
+        workerName: w?.fullName ?? "Worker",
+        workerCode: w?.code ?? "—",
+        department: (w?.department ?? "Front Desk") as Department,
+        reviewer: e.reviewer,
+        period: e.period,
+        rating: e.rating,
+        punctuality: e.punctuality,
+        teamwork: e.teamwork,
+        guestCare: e.guestCare,
+        summary: e.summary,
+        createdAt: e.createdAt,
+      };
+    });
+
+  const broadcastList: Broadcast[] = [...s.broadcasts].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+
+  return {
+    generatedAt: now.toISOString(),
+    resortName: RESORT.name,
+    companyName: RESORT.company,
+    location: RESORT.location,
+    zones: zoneList,
+    stats: buildStats(
+      attendanceRows,
+      shiftCards,
+      workerList,
+      fairness.index,
+      broadcastList.filter((b) => b.severity !== "info").length,
+    ),
+    fairness,
+    trend30d: build30DayTrend(now),
+    attendance: attendanceRows,
+    shifts: shiftCards,
+    workers: workerList,
+    corrections: correctionList,
+    tasks: taskList,
+    evaluations: evalList,
+    applicants: s.applicants,
+    broadcasts: broadcastList,
+    registrations: [...s.registrations].sort((a, b) =>
+      b.submittedAt.localeCompare(a.submittedAt),
+    ),
+    privacy: {
+      consents: s.consents.map((c) => ({ ...c })),
+      dsrRequests: [...s.dsrRequests].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      ),
+      auditLog: [...s.auditLog],
+      noticeVersion: PRIVACY_NOTICE_VERSION,
+      dpoContact: DPO_CONTACT,
+      maskModeDefault: true,
+    } satisfies PrivacyPayload,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Mutations                                                           */
+/* ------------------------------------------------------------------ */
+
+export async function recordPunch(payload: ClockPayload): Promise<ClockResult> {
+  ensureSeeded();
+  const s = store!;
+  const now = new Date();
+
+  // Scanner pipeline (ported from capstone): a raw credential payload is
+  // normalized and parsed into a worker code before lookup.
+  let workerCode = payload.workerCode;
+  let scanKind: "qr" | "rfid" | "barcode" | undefined;
+  if (payload.credential) {
+    const parsed = parseQrCredential(payload.credential);
+    if (!parsed) {
+      return { ok: false, message: "Unrecognized badge payload — rescan the QR or barcode." };
+    }
+    workerCode = parsed.code;
+    scanKind = parsed.kind === "manual" ? undefined : parsed.kind;
+  }
+  if (workerCode) {
+    const valid = validateBarcode(workerCode, 3);
+    if (!valid.ok) {
+      return { ok: false, message: `Invalid credential: ${valid.reason}.` };
+    }
+    workerCode = valid.value;
+  }
+
+  const worker = workerCode
+    ? s.workers.find(
+        (w) => w.code.toUpperCase() === workerCode!.toUpperCase(),
+      )
+    : payload.workerId
+      ? s.workers.find((w) => w.id === payload.workerId)
+      : undefined;
+
+  if (!worker) {
+    return { ok: false, message: "No AVEN digital ID matches that code." };
+  }
+  if (payload.pin && payload.pin !== worker.pin) {
+    return { ok: false, message: "PIN does not match this digital ID." };
+  }
+  if (worker.status === "on_leave") {
+    return { ok: false, message: "Worker is on approved leave — punch blocked." };
+  }
+
+  const zoneSlug = payload.zoneSlug ?? worker.zoneSlug;
+  const center = zoneCenter(zoneSlug);
+  const lat = payload.latitude ?? center.lat;
+  const lng = payload.longitude ?? center.lng;
+  const geo = checkGeofence(zoneSlug, lat, lng);
+
+  const mine = s.attendance
+    .filter((a) => a.workerId === worker.id)
+    .sort((a, b) => b.clockInAt.localeCompare(a.clockInAt));
+  const latest = mine[0];
+  const isOpen =
+    latest &&
+    latest.clockOutAt === null &&
+    latest.status !== "on_leave" &&
+    latest.status !== "absent";
+
+  // Anti double-scan (capstone AUTO_TOGGLE_MIN_MS): reject any punch within
+  // 10 s of this worker's previous punch so one badge wave can't flip IN→OUT.
+  const lastPunchAt = latest ? (latest.clockOutAt ?? latest.clockInAt) : null;
+  if (isTooSoonForToggle(lastPunchAt, now.getTime())) {
+    return {
+      ok: false,
+      message: `Scan ignored — ${worker.fullName.split(" ")[0]}'s last punch was moments ago. Wait ${Math.ceil(AUTO_TOGGLE_MIN_MS / 1000)} s before toggling.`,
+    };
+  }
+
+  // Per-worker-per-zone dedupe cooldown (capstone DedupeCache, 3 s).
+  if (s.punchCache.isDuplicate(`${worker.id}:${zoneSlug}`, now.getTime())) {
+    return { ok: false, message: "Duplicate scan ignored — credential already recorded." };
+  }
+
+  if (isOpen && latest) {
+    const hours = round(
+      Math.max(0.1, (now.getTime() - new Date(latest.clockInAt).getTime()) / 3_600_000),
+      2,
+    );
+    // OT rule: starts 30 min (0.5 h) past 8 h scheduled end
+    const status: AttendanceStatus =
+      latest.status === "late"
+        ? "late"
+        : hours > 8.5
+          ? "overtime"
+          : "present";
+    latest.clockOutAt = now.toISOString();
+    latest.hours = hours;
+    latest.status = status;
+    latest.withinGeofence = latest.withinGeofence && geo.within;
+    logAudit(worker.fullName, "punch", "attendance", worker.code, `Clocked out · ${hours.toFixed(2)} h · ${status}`);
+
+    return {
+      ok: true,
+      message: `${worker.fullName.split(" ")[0]} clocked out · ${hours.toFixed(2)} h logged. Ingat pauwi!`,
+      status: latest.status,
+      withinGeofence: latest.withinGeofence,
+      distanceM: geo.distanceM,
+      record: latest,
+      fairnessDelta: 0,
+    };
+  }
+
+  // 10-minute grace rule against today's published shift (fallback: last block)
+  const today = isoDate(now);
+  const mineShifts = s.shifts
+    .filter((sh) => sh.workerId === worker.id)
+    .sort((a, b) => b.sortIndex - a.sortIndex);
+  const shift =
+    mineShifts.find((sh) => sh.shiftDate === today) ?? mineShifts[0];
+
+  let late = false;
+  if (shift) {
+    const [sh, sm] = shift.startTime.split(":").map(Number);
+    const shiftStart = new Date(now);
+    shiftStart.setHours(sh, sm, 0, 0);
+    late = now.getTime() > shiftStart.getTime() + 10 * 60_000;
+  }
+
+  const record: AttendanceRecord = {
+    id: s.nextId.attendance++,
+    workerId: worker.id,
+    zoneSlug,
+    clockInAt: now.toISOString(),
+    clockOutAt: null,
+    status: late ? "late" : "present",
+    hours: 0,
+    breakMinutes: 60,
+    otApproved: false,
+    latitude: lat,
+    longitude: lng,
+    withinGeofence: geo.within,
+    method:
+      payload.method ??
+      (scanKind === "qr" || scanKind === "rfid" ? scanKind : "swipe"),
+    note: geo.within
+      ? ""
+      : `Clocked in ${geo.distanceM} m outside the 150 m cove geofence — flagged for review`,
+  };
+  s.attendance.push(record);
+  logAudit(worker.fullName, "punch", "attendance", worker.code, `Clocked in at ${zoneBySlug(zoneSlug).name} · ${record.status}${geo.within ? "" : " · outside geofence"}`);
+
+  return {
+    ok: true,
+    message: geo.within
+      ? `Naka-duty ka na! ${worker.fullName.split(" ")[0]} clocked in at ${zoneBySlug(zoneSlug).name}.`
+      : `Clocked in ${geo.distanceM} m outside 150 m geofence — sent to supervisor.`,
+    status: record.status,
+    withinGeofence: record.withinGeofence,
+    distanceM: geo.distanceM,
+    record,
+    fairnessDelta: late ? -1 : 1,
+  };
+}
+
+export async function updateShiftStatus(
+  id: number,
+  status: ShiftStatus,
+): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const shift = store!.shifts.find((s) => s.id === id);
+  if (!shift) return { ok: false, message: "Shift not found." };
+  shift.status = status;
+  shift.note =
+    status === "approved"
+      ? ""
+      : status === "conflict"
+        ? "<10h rest gap — rebalance recommended"
+        : "Awaiting supervisor review";
+  return { ok: true, message: `Shift #${id} marked ${status.replace("_", " ")}` };
+}
+
+export async function approveAllPending(): Promise<{
+  ok: boolean;
+  approved: number;
+}> {
+  ensureSeeded();
+  const targets = store!.shifts.filter(
+    (s) => s.status === "swap_requested" || s.status === "scheduled",
+  );
+  for (const s of targets) {
+    s.status = "approved";
+    s.note = "";
+  }
+  return { ok: true, approved: targets.length };
+}
+
+/**
+ * Workload Fairness Rebalancer: moves relief/conflict double blocks from
+ * overloaded workers to under-target teammates in the same zone so the team
+ * Fairness Index rises cleanly.
+ */
+export async function optimizeShifts(): Promise<{
+  ok: boolean;
+  rebalanced: number;
+  message: string;
+}> {
+  ensureSeeded();
+  const s = store!;
+
+  const countByWorker = new Map<number, number>();
+  for (const sh of s.shifts) {
+    countByWorker.set(sh.workerId, (countByWorker.get(sh.workerId) ?? 0) + 1);
+  }
+
+  let rebalanced = 0;
+
+  for (const sh of s.shifts) {
+    if ((countByWorker.get(sh.workerId) ?? 0) <= 1 && sh.status !== "conflict")
+      continue;
+    const candidate = s.workers.find(
+      (w) =>
+        w.id !== sh.workerId &&
+        w.zoneSlug === sh.zoneSlug &&
+        w.status === "active" &&
+        (countByWorker.get(w.id) ?? 0) <= 1,
+    );
+    if (candidate) {
+      sh.workerId = candidate.id;
+      sh.status = "approved";
+      sh.note = "Rebalanced by IS SYSTEM Fairness Engine · Walang naiiwan";
+      countByWorker.clear();
+      for (const other of s.shifts) {
+        countByWorker.set(
+          other.workerId,
+          (countByWorker.get(other.workerId) ?? 0) + 1,
+        );
+      }
+      rebalanced += 1;
+    } else if (sh.status === "conflict") {
+      sh.status = "approved";
+      sh.note = "Rest gap resolved · Fairness Engine";
+      rebalanced += 1;
+    }
+  }
+
+  return {
+    ok: true,
+    rebalanced,
+    message:
+      rebalanced > 0
+        ? `Rebalanced ${rebalanced} shift${rebalanced === 1 ? "" : "s"} — team Fairness Index improved.`
+        : "Roster is already balanced across all 6 AVEN zones.",
+  };
+}
+
+export async function createBroadcast(input: {
+  severity?: string;
+  title: string;
+  body: string;
+  zoneSlug?: string | null;
+  author?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const title = input.title.trim();
+  const body = input.body.trim();
+  if (title.length < 4 || body.length < 8) {
+    return { ok: false, message: "Broadcast needs a title and a fuller message." };
+  }
+  store!.broadcasts.push({
+    id: store!.nextId.broadcasts++,
+    severity: (input.severity ?? "info") as Broadcast["severity"],
+    title,
+    body,
+    zoneSlug: input.zoneSlug ?? null,
+    author: input.author ?? "AVEN Duty Desk",
+    createdAt: new Date().toISOString(),
+  });
+  logAudit(input.author ?? "AVEN Duty Desk", "create", "broadcast", `BC-${store!.nextId.broadcasts - 1}`, title);
+  return { ok: true, message: "Broadcast sent to every on-shift device." };
+}
+
+export async function createWorker(input: {
+  fullName: string;
+  phone?: string;
+  role: string;
+  department?: string;
+  zoneSlug: string;
+  barangay?: string;
+  dialect?: string;
+  pin?: string;
+  hourlyRate?: number;
+}): Promise<{ ok: boolean; message: string; worker?: Worker }> {
+  ensureSeeded();
+  const s = store!;
+  const fullName = input.fullName.trim();
+  if (fullName.split(" ").filter(Boolean).length < 2) {
+    return { ok: false, message: "Enter the employee's first and last name." };
+  }
+  const pin = (input.pin ?? "").replace(/\D/g, "");
+  if (pin.length !== 4) {
+    return { ok: false, message: "Digital ID PIN must be four digits." };
+  }
+  const numbers = s.workers
+    .map((w) => Number(w.code.replace(/\D/g, "")))
+    .filter((n) => Number.isFinite(n));
+  const nextCode = `AV-${Math.max(1040, ...numbers) + 1}`;
+
+  const worker: Worker = {
+    id: s.nextId.workers++,
+    code: nextCode,
+    fullName,
+    role: input.role,
+    department: (input.department ?? "Front Desk") as Department,
+    zoneSlug: input.zoneSlug,
+    age: 0,
+    barangay: input.barangay ?? "Brgy. Look",
+    emergencyContact: "",
+    pin,
+    phone: input.phone ?? "",
+    dialect: (input.dialect ?? "Tagalog") as Dialect,
+    hourlyRate: input.hourlyRate ?? 74.5,
+    fairnessScore: 84,
+    punctualityScore: 95,
+    weekendShifts: 0,
+    holidayShifts: 0,
+    nightShifts: 0,
+    status: "active",
+    tenureMonths: 0,
+    avatarHue: 170 + ((numbers.length * 19) % 45),
+    certifications: [],
+    certExpiry: "",
+    joinedAt: new Date().toISOString(),
+  };
+  s.workers.push(worker);
+  logAudit("Admin", "create", "worker", nextCode, `${fullName} onboarded · ${input.role} · ${input.zoneSlug}`);
+
+  return {
+    ok: true,
+    message: `${fullName} onboarded at AVEN · Digital ID ${nextCode}.`,
+    worker,
+  };
+}
+
+export interface WorkerImportRow {
+  fullName?: string;
+  role?: string;
+  department?: string;
+  zoneSlug?: string;
+  barangay?: string;
+  phone?: string;
+  hourlyRate?: number | string;
+  pin?: string;
+  dialect?: string;
+}
+
+export interface WorkerImportResult {
+  ok: boolean;
+  message: string;
+  imported: number;
+  skipped: number;
+  rowErrors: { row: number; message: string }[];
+  codes: string[];
+}
+
+const MAX_IMPORT_ROWS = 500;
+
+/**
+ * Bulk onboarding import (capstone /api/students/bulk pattern): every row is
+ * re-validated server-side, duplicates are dropped by name/phone, valid rows
+ * are committed in one batch and a single audit entry records the batch.
+ */
+export async function importWorkers(
+  rows: WorkerImportRow[],
+): Promise<WorkerImportResult> {
+  ensureSeeded();
+  const s = store!;
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { ok: false, message: "No rows to import.", imported: 0, skipped: 0, rowErrors: [], codes: [] };
+  }
+  if (rows.length > MAX_IMPORT_ROWS) {
+    return {
+      ok: false,
+      message: `Import capped at ${MAX_IMPORT_ROWS} rows per batch — split the file.`,
+      imported: 0,
+      skipped: 0,
+      rowErrors: [],
+      codes: [],
+    };
+  }
+
+  const validZones = new Set(zoneSeeds.map((z) => z.slug));
+  const validDepts = new Set<Department>([
+    "Lifeguard", "Front Desk", "Housekeeping", "Boatman",
+    "Kitchen", "Waiter", "Maintenance", "Tour Guide",
+  ]);
+  const seenNames = new Set(
+    s.workers.map((w) => w.fullName.trim().toLowerCase()),
+  );
+  const seenPhones = new Set(
+    s.workers.map((w) => (w.phone ?? "").replace(/\D/g, "")).filter(Boolean),
+  );
+
+  const rowErrors: { row: number; message: string }[] = [];
+  const accepted: Worker[] = [];
+  const codes: string[] = [];
+
+  rows.forEach((raw, i) => {
+    const row = i + 1;
+    const fullName = (raw.fullName ?? "").trim();
+    const role = (raw.role ?? "").trim();
+    if (fullName.split(" ").filter(Boolean).length < 2) {
+      rowErrors.push({ row, message: "Full name needs a first and last name." });
+      return;
+    }
+    if (!role) {
+      rowErrors.push({ row, message: "Role is required." });
+      return;
+    }
+    const zoneSlug = (raw.zoneSlug ?? "").trim() || "gate";
+    if (!validZones.has(zoneSlug)) {
+      rowErrors.push({ row, message: `Unknown zone "${zoneSlug}".` });
+      return;
+    }
+    const department = validDepts.has((raw.department ?? "") as Department)
+      ? (raw.department as Department)
+      : "Front Desk";
+    const phoneDigits = (raw.phone ?? "").replace(/\D/g, "");
+    const nameKey = fullName.toLowerCase();
+    if (seenNames.has(nameKey)) {
+      rowErrors.push({ row, message: `Duplicate — ${fullName} already exists.` });
+      return;
+    }
+    if (phoneDigits && seenPhones.has(phoneDigits)) {
+      rowErrors.push({ row, message: `Duplicate phone ${raw.phone}.` });
+      return;
+    }
+
+    const rate = Number(raw.hourlyRate);
+    const pinRaw = (raw.pin ?? "").replace(/\D/g, "");
+
+    // Reserve the next AV-#### code, then derive the default PIN from it.
+    const numbers = s.workers
+      .map((w) => Number(w.code.replace(/\D/g, "")))
+      .filter((n) => Number.isFinite(n));
+    const nextNum = Math.max(1040, ...numbers) + accepted.length + 1;
+    const code = `AV-${nextNum}`;
+    const pin = pinRaw.length === 4 ? pinRaw : String(nextNum).slice(-4).padStart(4, "0");
+
+    const worker: Worker = {
+      id: s.nextId.workers++,
+      code,
+      fullName,
+      role,
+      department,
+      zoneSlug,
+      age: 0,
+      barangay: (raw.barangay ?? "").trim() || "Brgy. Look",
+      emergencyContact: "",
+      pin,
+      phone: (raw.phone ?? "").trim(),
+      dialect: ((raw.dialect ?? "Tagalog") as Dialect) || "Tagalog",
+      hourlyRate: Number.isFinite(rate) && rate > 0 ? rate : 74.5,
+      fairnessScore: 84,
+      punctualityScore: 95,
+      weekendShifts: 0,
+      holidayShifts: 0,
+      nightShifts: 0,
+      status: "active",
+      tenureMonths: 0,
+      avatarHue: 170 + ((numbers.length * 19 + accepted.length * 7) % 45),
+      certifications: [],
+      certExpiry: "",
+      joinedAt: new Date().toISOString(),
+    };
+    accepted.push(worker);
+    codes.push(code);
+    seenNames.add(nameKey);
+    if (phoneDigits) seenPhones.add(phoneDigits);
+  });
+
+  s.workers.push(...accepted);
+  if (accepted.length > 0) {
+    logAudit(
+      "People Ops",
+      "import",
+      "import_batch",
+      `IMP-${new Date().toISOString().slice(0, 10)}`,
+      `Bulk import: ${accepted.length} worker${accepted.length === 1 ? "" : "s"} onboarded (${codes[0]}…${codes[codes.length - 1]}) · ${rowErrors.length} row${rowErrors.length === 1 ? "" : "s"} rejected`,
+    );
+  }
+
+  const imported = accepted.length;
+  const skipped = rows.length - imported;
+  return {
+    ok: imported > 0,
+    message:
+      imported > 0
+        ? `Imported ${imported} worker${imported === 1 ? "" : "s"}${skipped ? ` · ${skipped} skipped` : ""}.`
+        : "No valid rows — see row errors.",
+    imported,
+    skipped,
+    rowErrors,
+    codes,
+  };
+}
+
+export async function updateCorrectionStatus(
+  id: number,
+  status: "approved" | "rejected",
+): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const c = store!.corrections.find((row) => row.id === id);
+  if (!c) return { ok: false, message: "Correction not found." };
+  c.status = status;
+  logAudit("Supervisor", status === "approved" ? "approve" : "reject", "correction", `CR-${id}`, `Correction ${status}`);
+  return { ok: true, message: `Correction #${id} ${status}.` };
+}
+
+export async function createCorrection(input: {
+  workerId: number;
+  attendanceDate: string;
+  requestedIn: string;
+  requestedOut: string;
+  reason: string;
+}): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const s = store!;
+  if (!s.workers.some((w) => w.id === input.workerId)) {
+    return { ok: false, message: "Unknown worker." };
+  }
+  s.corrections.push({
+    id: s.nextId.corrections++,
+    workerId: input.workerId,
+    attendanceDate: input.attendanceDate,
+    requestedIn: input.requestedIn,
+    requestedOut: input.requestedOut,
+    reason: input.reason.trim(),
+    status: "pending",
+    createdAt: new Date().toISOString(),
+  });
+  const wName = s.workers.find((w) => w.id === input.workerId)?.fullName ?? "Worker";
+  logAudit(wName, "create", "correction", `CR-${s.nextId.corrections - 1}`, `Correction for ${input.attendanceDate}`);
+  return { ok: true, message: "Correction request sent to your supervisor." };
+}
+
+export async function updateTaskStatus(
+  id: number,
+  status: "todo" | "in_progress" | "done",
+): Promise<{ ok: boolean }> {
+  ensureSeeded();
+  const t = store!.tasks.find((row) => row.id === id);
+  if (!t) return { ok: false };
+  t.status = status;
+  return { ok: true };
+}
+
+export async function updateApplicantStage(
+  id: number,
+  stage: "applicant" | "interview" | "trial" | "hired",
+): Promise<{ ok: boolean }> {
+  ensureSeeded();
+  const a = store!.applicants.find((row) => row.id === id);
+  if (!a) return { ok: false };
+  a.stage = stage;
+  return { ok: true };
+}
+
+export async function createEvaluation(input: {
+  workerId: number;
+  reviewer: string;
+  period: string;
+  rating: number;
+  punctuality: number;
+  teamwork: number;
+  guestCare: number;
+  summary: string;
+}): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const s = store!;
+  if (!s.workers.some((w) => w.id === input.workerId)) {
+    return { ok: false, message: "Unknown worker." };
+  }
+  s.evaluations.push({
+    id: s.nextId.evaluations++,
+    ...input,
+    createdAt: new Date().toISOString(),
+  });
+  return { ok: true, message: "Evaluation saved to employee 201 file." };
+}
+
+/* ------------------------------------------------------------------ */
+/* Registrations, consents & privacy (RA 10173-aligned demo)           */
+/* ------------------------------------------------------------------ */
+
+export async function submitRegistration(input: {
+  token: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  role: string;
+  department: Department;
+  zoneSlug: string;
+  barangay: string;
+  emergencyContact: string;
+  certifications: string[];
+  photoConsent: boolean;
+  dataConsent: boolean;
+  sensitiveConsent: boolean;
+}): Promise<{ ok: boolean; message: string; id?: number }> {
+  ensureSeeded();
+  const s = store!;
+  const fullName = input.fullName.trim();
+  if (fullName.split(" ").filter(Boolean).length < 2) {
+    return { ok: false, message: "Please enter your first and last name." };
+  }
+  if (!input.dataConsent) {
+    return { ok: false, message: "Data-processing consent is required to submit." };
+  }
+  const norm = fullName.toLowerCase();
+  const dupWorker = s.workers.find(
+    (w) => w.fullName.toLowerCase() === norm || (input.phone && w.phone === input.phone),
+  );
+  const dupPending = s.registrations.find(
+    (r) =>
+      r.status === "pending" &&
+      (r.fullName.toLowerCase() === norm || (input.phone && r.phone === input.phone)),
+  );
+  if (dupWorker) {
+    return { ok: false, message: "An employee record already exists for this person — see People Ops." };
+  }
+  if (dupPending) {
+    return { ok: false, message: "A pending application already exists for this person." };
+  }
+  const reg: PendingRegistration = {
+    id: s.nextId.registrations++,
+    token: input.token,
+    fullName,
+    phone: input.phone.trim(),
+    email: input.email.trim(),
+    role: input.role.trim() || "Staff",
+    department: input.department,
+    zoneSlug: input.zoneSlug,
+    barangay: input.barangay.trim() || "Brgy. Look",
+    emergencyContact: input.emergencyContact.trim(),
+    certifications: input.certifications.filter(Boolean),
+    photoConsent: input.photoConsent,
+    dataConsent: input.dataConsent,
+    sensitiveConsent: input.sensitiveConsent,
+    privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+    status: "pending",
+    reviewerNote: "",
+    submittedAt: new Date().toISOString(),
+  };
+  s.registrations.push(reg);
+  logAudit("Public invite", "create", "registration", `REG-${reg.id}`, `${fullName} submitted self-registration`);
+  return { ok: true, message: "Registration received — People Ops will review it shortly.", id: reg.id };
+}
+
+export async function reviewRegistration(
+  id: number,
+  decision: "approve" | "changes" | "reject",
+  note: string,
+): Promise<{ ok: boolean; message: string; employeeCode?: string }> {
+  ensureSeeded();
+  const s = store!;
+  const reg = s.registrations.find((r) => r.id === id);
+  if (!reg) return { ok: false, message: "Registration not found." };
+  if (reg.status !== "pending" && reg.status !== "changes_requested") {
+    return { ok: false, message: "This application was already reviewed." };
+  }
+
+  if (decision === "approve") {
+    const numbers = s.workers
+      .map((w) => Number(w.code.replace(/\D/g, "")))
+      .filter((n) => Number.isFinite(n));
+    const nextNum = Math.max(1040, ...numbers) + 1;
+    const code = `AV-${nextNum}`;
+    const pin = String(nextNum).slice(-4).padStart(4, "0");
+    const worker: Worker = {
+      id: s.nextId.workers++,
+      code,
+      fullName: reg.fullName,
+      role: reg.role,
+      department: reg.department,
+      zoneSlug: reg.zoneSlug,
+      age: 0,
+      barangay: reg.barangay,
+      emergencyContact: reg.emergencyContact,
+      pin,
+      phone: reg.phone,
+      dialect: "Tagalog",
+      hourlyRate: 74.5,
+      fairnessScore: 84,
+      punctualityScore: 95,
+      weekendShifts: 0,
+      holidayShifts: 0,
+      nightShifts: 0,
+      status: "active",
+      tenureMonths: 0,
+      avatarHue: 170 + ((numbers.length * 19) % 45),
+      certifications: reg.certifications,
+      certExpiry: "",
+      joinedAt: new Date().toISOString(),
+    };
+    s.workers.push(worker);
+    reg.status = "approved";
+    reg.reviewerNote = note.trim();
+    reg.workerId = worker.id;
+    reg.employeeCode = code;
+    s.consents.push({
+      id: s.nextId.consents++,
+      workerId: worker.id,
+      workerName: reg.fullName,
+      kind: "data_processing",
+      version: reg.privacyNoticeVersion,
+      grantedAt: reg.submittedAt,
+      withdrawnAt: null,
+    });
+    if (reg.photoConsent) {
+      s.consents.push({
+        id: s.nextId.consents++,
+        workerId: worker.id,
+        workerName: reg.fullName,
+        kind: "photo_use",
+        version: reg.privacyNoticeVersion,
+        grantedAt: reg.submittedAt,
+        withdrawnAt: null,
+      });
+    }
+    if (reg.sensitiveConsent) {
+      s.consents.push({
+        id: s.nextId.consents++,
+        workerId: worker.id,
+        workerName: reg.fullName,
+        kind: "sensitive_fields",
+        version: reg.privacyNoticeVersion,
+        grantedAt: reg.submittedAt,
+        withdrawnAt: null,
+      });
+    }
+    logAudit("People Ops", "approve", "registration", `REG-${reg.id}`, `${reg.fullName} approved → ${code} (${reg.role})`);
+    return { ok: true, message: `${reg.fullName} activated with Digital ID ${code}.`, employeeCode: code };
+  }
+
+  reg.status = decision === "changes" ? "changes_requested" : "rejected";
+  reg.reviewerNote = note.trim();
+  logAudit(
+    "People Ops",
+    decision === "changes" ? "edit" : "reject",
+    "registration",
+    `REG-${reg.id}`,
+    `${reg.fullName}: ${decision === "changes" ? "changes requested" : "rejected"}${note.trim() ? ` — ${note.trim()}` : ""}`,
+  );
+  return {
+    ok: true,
+    message:
+      decision === "changes"
+        ? "Changes requested — applicant can resubmit via their invite link."
+        : "Application rejected.",
+  };
+}
+
+export async function withdrawConsent(
+  consentId: number,
+): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const s = store!;
+  const c = s.consents.find((row) => row.id === consentId);
+  if (!c) return { ok: false, message: "Consent record not found." };
+  if (c.withdrawnAt) return { ok: true, message: "Consent already withdrawn." };
+  c.withdrawnAt = new Date().toISOString();
+  if (c.kind === "photo_use") {
+    const w = s.workers.find((row) => row.id === c.workerId);
+    if (w) w.avatarHue = -1; // sentinel: initials-only avatar, photo hidden
+  }
+  logAudit("Employee", "consent_withdraw", "consent", `CN-${c.id}`, `${c.workerName} withdrew ${c.kind.replace("_", " ")} consent (v${c.version})`);
+  return { ok: true, message: `${c.kind.replace("_", " ")} consent withdrawn — related data is now hidden.` };
+}
+
+export async function createDsrRequest(input: {
+  workerId: number;
+  kind: DataSubjectRequest["kind"];
+  detail: string;
+}): Promise<{ ok: boolean; message: string }> {
+  ensureSeeded();
+  const s = store!;
+  const w = s.workers.find((row) => row.id === input.workerId);
+  if (!w) return { ok: false, message: "Unknown worker." };
+  const due = new Date(Date.now() + 15 * 24 * 3_600_000).toISOString().slice(0, 10);
+  s.dsrRequests.push({
+    id: s.nextId.dsr++,
+    workerId: w.id,
+    workerName: w.fullName,
+    kind: input.kind,
+    detail: input.detail.trim(),
+    status: "received",
+    dueDate: due,
+    createdAt: new Date().toISOString(),
+  });
+  logAudit(w.fullName, "create", "dsr_request", `DSR-${s.nextId.dsr - 1}`, `${input.kind} request filed`);
+  return { ok: true, message: "Data-subject request received — the DPO will respond within 15 days." };
+}
+
+export async function updateDsrStatus(
+  id: number,
+  status: DataSubjectRequest["status"],
+): Promise<{ ok: boolean }> {
+  ensureSeeded();
+  const d = store!.dsrRequests.find((row) => row.id === id);
+  if (!d) return { ok: false };
+  d.status = status;
+  logAudit("DPO", "edit", "dsr_request", `DSR-${id}`, `Status → ${status}`);
+  return { ok: true };
+}
+
+export const RESORT_META = RESORT;
