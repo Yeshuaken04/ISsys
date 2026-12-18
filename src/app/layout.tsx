@@ -28,18 +28,18 @@ const mono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "IS SYSTEM — Baybayin Cove Resort Workforce & Attendance",
+    default: "IS SYSTEM (CREMS) — Coastal Resort Employee Management & Monitoring",
     template: "%s · IS SYSTEM",
   },
   description:
-    "Coastal Resort Employee Management & Monitoring System for AVEN — Baybayin Cove Resort. Fair shifts, geofenced attendance, real-time zone monitoring, and stable local livelihoods in Sitio Dalampasigan, Brgy. Look.",
+    "Coastal Resort Employee Management and Monitoring System (CREMS) — fair shift scheduling, geofenced attendance, real-time workforce monitoring, and evidence-based staffing for coastal resort communities. Deployed at AVEN Baybayin Cove, Sitio Dalampasigan, Brgy. Look.",
   applicationName: "IS SYSTEM",
   openGraph: {
-    title: "IS SYSTEM — Fair work along the tide line",
+    title: "IS SYSTEM (CREMS) — Fair work along the tide line",
     description:
-      "Attendance, workload fairness, and evidence-based resort staffing for Baybayin Cove Resort and its barangay workforce.",
+      "Employee scheduling, attendance, and workforce monitoring for coastal resorts — deployed at Baybayin Cove Resort and its barangay workforce.",
     type: "website",
-    images: [{ url: "/images/aven-resort-aerial.jpg", width: 1200, height: 675 }],
+    images: [{ url: "/images/aven-resort-aerial.png", width: 1200, height: 675 }],
   },
 };
 

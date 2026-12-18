@@ -23,7 +23,7 @@ export default async function OnboardingPage() {
       <div
         className="pointer-events-none absolute inset-0 opacity-30"
         style={{
-          backgroundImage: "url(/images/coast-2.jpg)",
+          backgroundImage: "url(/images/coast-2.png)",
           backgroundSize: "cover",
           backgroundPosition: "center",
         }}

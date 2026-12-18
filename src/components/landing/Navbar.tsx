@@ -17,8 +17,7 @@ import { TideMark } from "@/components/motion/TideLine";
 import { cn } from "@/lib/utils";
 
 const PUBLIC_LINKS = [
-  { label: "Impact", href: "/about-impact" },
-  { label: "Pricing", href: "/pricing" },
+  { label: "About", href: "/about-impact" },
   { label: "FAQ", href: "/faq" },
   { label: "Contact", href: "/contact" },
 ];
@@ -70,7 +69,7 @@ export default function Navbar() {
           </span>
           <span className="hidden items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--fg-muted)] sm:inline-flex">
             <span className="opacity-45">/</span>
-            Baybayin Cove · IS SYSTEM
+            Baybayin Cove · CREMS
           </span>
         </Link>
 
@@ -98,7 +97,7 @@ export default function Navbar() {
               >
                 <div className="mb-1 flex items-center justify-between px-3 py-1.5">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">
-                    AVEN Operations Suite
+                    IS SYSTEM · CREMS Workspaces
                   </span>
                   <TideMark className="w-10" />
                 </div>
@@ -205,7 +204,7 @@ export default function Navbar() {
           >
             <div className="space-y-2">
               <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#7FC8B5]">
-                AVEN · Baybayin Cove Resort
+                IS SYSTEM · CREMS — Coastal Resort EMS
               </p>
               {[
                 { label: "Home", href: "/" },

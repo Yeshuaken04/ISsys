@@ -3,11 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, ArrowUpRight, Check, RefreshCw, Search } from "lucide-react";
+import { ArrowUpRight, RefreshCw, Search } from "lucide-react";
 import Marquee from "@/components/motion/Marquee";
-import { TideDivider, TideMark } from "@/components/motion/TideLine";
-import { FAQS, PARTNER_LOGOS, PRICING, TESTIMONIALS } from "@/lib/seed-data";
-import { avatarStyle, cn, initials, peso } from "@/lib/utils";
+import { TideMark } from "@/components/motion/TideLine";
+import { FAQS, PARTNER_LOGOS, TESTIMONIALS } from "@/lib/seed-data";
+import { avatarStyle, cn, initials } from "@/lib/utils";
 import type { OverviewPayload } from "@/lib/types";
 
 /**
@@ -268,9 +268,8 @@ export function VoicesAndPartnersSection() {
   );
 }
 
-/** Rolling-digit pricing preview + Searchable FAQ. */
-export function PricingAndFaqSection() {
-  const [annual, setAnnual] = useState(false);
+/** Searchable FAQ — CREMS is a deployed employee-management system, not a product for sale, so there is no pricing tier. */
+export function CommunityFaqSection() {
   const [faqQuery, setFaqQuery] = useState("");
   const [openFaq, setOpenFaq] = useState<number>(0);
 
@@ -283,133 +282,13 @@ export function PricingAndFaqSection() {
 
   return (
     <section className="mx-auto w-full max-w-[1380px] px-5 py-24 sm:px-8 sm:py-32">
-      {/* Pricing header */}
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#1F7A8C]">
-            (06) Transparent Cooperative Plans
-          </p>
-          <h2 className="mt-2 font-display text-[clamp(2rem,4vw,3.1rem)] font-semibold leading-[1.02] text-[var(--fg-heading)]">
-            Built for Sitio inns and full cove resorts alike.
-          </h2>
-        </div>
-
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] p-1">
-          <button
-            type="button"
-            onClick={() => setAnnual(false)}
-            className={cn(
-              "rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors",
-              !annual ? "bg-[#0B2A3A] text-[#F8F5EE]" : "text-[var(--fg-muted)]",
-            )}
-          >
-            Monthly
-          </button>
-          <button
-            type="button"
-            onClick={() => setAnnual(true)}
-            className={cn(
-              "rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors",
-              annual ? "bg-[#0B2A3A] text-[#F8F5EE]" : "text-[var(--fg-muted)]",
-            )}
-          >
-            Yearly · 2 mos free
-          </button>
-        </div>
-      </div>
-
-      {/* Asymmetric pricing layout (center featured raised) */}
-      <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {PRICING.map((tier, idx) => {
-          const highlight = "highlight" in tier && tier.highlight;
-          const amount = annual ? tier.annual : tier.monthly;
-          return (
-            <div
-              key={tier.key}
-              className={cn(
-                "rounded-[14px] p-6 transition-transform duration-240 ease-tide-out hover:-translate-y-1 sm:p-7",
-                highlight
-                  ? "surface-tide lg:col-span-5 lg:-mt-4"
-                  : idx === 0
-                    ? "surface-paper lg:col-span-3"
-                    : "surface-paper lg:col-span-4",
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-[22px] font-semibold">
-                  {tier.name}
-                </h3>
-                {highlight ? (
-                  <span className="rounded-[2px] bg-[#FF6B4A] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#0B2A3A]">
-                    AVEN Standard
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-2 text-[13.5px] opacity-80">{tier.blurb}</p>
-
-              <div className="mt-6 flex items-baseline gap-1.5 border-y border-current/15 py-4">
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={`${tier.key}-${annual}`}
-                    initial={{ y: 12, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    exit={{ y: -12, opacity: 0 }}
-                    transition={{ duration: 0.24 }}
-                    className="editorial-numeral text-[40px] font-semibold"
-                  >
-                    {peso(amount)}
-                  </motion.span>
-                </AnimatePresence>
-                <span className="font-mono text-[11px] uppercase tracking-[0.12em] opacity-65">
-                  / {annual ? "year" : "month"}
-                </span>
-              </div>
-
-              <ul className="mt-5 space-y-2.5">
-                {tier.features.map((feat) => (
-                  <li key={feat} className="flex items-start gap-2.5 text-[13px]">
-                    <Check
-                      className={cn(
-                        "mt-0.5 size-4 shrink-0",
-                        highlight ? "text-[#7FC8B5]" : "text-[#1F7A8C]",
-                      )}
-                      strokeWidth={1.8}
-                      aria-hidden
-                    />
-                    <span>{feat}</span>
-                  </li>
-                ))}
-              </ul>
-
-              <Link
-                href={highlight ? "/app/billing" : "/onboarding"}
-                className={cn(
-                  "mt-7 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full text-[13px] font-semibold transition-transform duration-240 ease-swell hover:scale-[1.02]",
-                  highlight
-                    ? "bg-[#FF6B4A] text-[#0B2A3A]"
-                    : "bg-[#0B2A3A] text-[#F8F5EE]",
-                )}
-              >
-                {highlight ? "Deploy Cove Resort" : "Start onboarding"}
-                <ArrowRight className="size-4" strokeWidth={1.8} aria-hidden />
-              </Link>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="my-20">
-        <TideDivider drawOnScroll stroke="#1F7A8C" opacity={0.35} />
-      </div>
-
-      {/* Searchable FAQ */}
       <div id="faq" className="grid grid-cols-1 gap-10 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#1F7A8C]">
-            (07) Straight Answers
+            (06) Straight Answers
           </p>
           <h2 className="mt-2 font-display text-[clamp(1.85rem,3.4vw,2.6rem)] font-semibold leading-[1.06] text-[var(--fg-heading)]">
-            Questions asked at the Brgy. Look assembly.
+            Questions resort operators ask first.
           </h2>
           <div className="relative mt-6">
             <Search

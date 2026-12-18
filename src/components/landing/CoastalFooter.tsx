@@ -37,10 +37,9 @@ const COLUMNS = [
     ],
   },
   {
-    title: "AVEN Public",
+    title: "About",
     links: [
       { label: "Community Impact", href: "/about-impact" },
-      { label: "Pricing Plans", href: "/pricing" },
       { label: "FAQ", href: "/faq" },
       { label: "Contact Brgy. Look", href: "/contact" },
       { label: "Sign in / Onboard", href: "/login" },
@@ -131,7 +130,7 @@ export default function CoastalFooter() {
               AVEN<span className="text-[#FF6B4A]">.</span>
             </p>
             <p className="mt-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#EFE3CC]/55">
-              © {new Date().getFullYear()} AVEN Coastal Hospitality · Sitio Dalampasigan, Brgy. Look · Walang naiiwan.
+              © {new Date().getFullYear()} IS SYSTEM · CREMS — Coastal Resort Employee Management &amp; Monitoring System · Brgy. Look · Walang naiiwan.
             </p>
           </div>
           <button

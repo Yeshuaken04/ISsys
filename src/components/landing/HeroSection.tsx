@@ -107,7 +107,7 @@ export default function HeroSection({ stats }: HeroSectionProps) {
             <div className="sm:col-span-3">
               <TideMark className="w-16" color="#FF6B4A" />
               <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">
-                AVEN · Baybayin Cove
+                AVEN · Baybayin Cove · CREMS demo
                 <br />
                 40 local staff
               </p>
@@ -116,7 +116,8 @@ export default function HeroSection({ stats }: HeroSectionProps) {
               <p className="max-w-[54ch] text-[15.5px] leading-[1.65] text-[var(--fg)]">
                 Coastal resort work feeds whole barangays—yet most schedules,
                 overtime slips, and 201 files still live on damp paper clipboards.
-                AVEN built IS SYSTEM so every lifeguard, boatman, cook, and villa
+                IS SYSTEM (CREMS) digitizes scheduling, attendance, and fair
+                workload distribution so every lifeguard, boatman, cook, and villa
                 attendant in <strong>Brgy. Look</strong> clocks in honestly, gets
                 paid to the centavo, and shares weekend shifts without favoritism.
               </p>
@@ -196,7 +197,7 @@ export default function HeroSection({ stats }: HeroSectionProps) {
             >
               <div className="relative aspect-[16/9] overflow-hidden rounded-[2px]">
                 <img
-                  src="/images/aven-resort-aerial.jpg"
+                  src="/images/aven-resort-aerial.png"
                   alt="Aerial view of AVEN Baybayin Cove Resort showing the crescent turquoise cove, curved lagoon pools, lookout watchtower, and palm pavilions"
                   className="duotone-aven size-full object-cover"
                 />

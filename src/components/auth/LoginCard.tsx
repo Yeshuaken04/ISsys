@@ -144,7 +144,7 @@ export default function LoginCard() {
       <div
         className="pointer-events-none absolute inset-0 opacity-40"
         style={{
-          backgroundImage: "url(/images/coast-1.jpg)",
+          backgroundImage: "url(/images/coast-1.png)",
           backgroundSize: "cover",
           backgroundPosition: "center",
         }}

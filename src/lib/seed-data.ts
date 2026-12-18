@@ -629,7 +629,7 @@ export const DAY_AT_RESORT = [
     shift: "Madaling-araw Shift",
     worker: "Mang Berto Dimaculangan",
     role: "Head Boatman · Sitio Dalampasigan",
-    image: "/images/aven-cove-dawn.jpg",
+    image: "/images/coast-1.png",
     story:
       "Before guests wake, Mang Berto checks the cove swell and slides to clock in on his phone by the bangca mooring. No paper clipboard, no lost early-morning minutes.",
     tag: "Geofence 150m · Verified",
@@ -640,7 +640,7 @@ export const DAY_AT_RESORT = [
     shift: "Morning Check-In",
     worker: "Ate Liza Mendoza",
     role: "Front Desk Lead · Brgy. Look",
-    image: "/images/aven-boat-dock.jpg",
+    image: "/images/coast-3.jpg",
     story:
       "Crossing the fountain bridge, Ate Liza sees all 6 zones live on her tablet — 34 crew on duty, 2 on break, 1 late pinged with a gentle Taglish reminder instead of a penalty.",
     tag: "94.3% Punctuality",
@@ -673,7 +673,7 @@ export const DAY_AT_RESORT = [
     shift: "Hapunan Rush",
     worker: "Ramil & Joselito",
     role: "Kusina ni AVEN · Brgy. Look & Sitio Lawis",
-    image: "/images/aven-kitchen-rush.jpg",
+    image: "/images/coast-2.png",
     story:
       "When Saturday dinner peaks at 140 guests, IS SYSTEM spots Ramil's overtime streak and suggests handing one block to Joselito — keeping wages steady for both families.",
     tag: "−3.2h OT · +6 pts",
@@ -684,7 +684,7 @@ export const DAY_AT_RESORT = [
     shift: "Hatinggabi Watch",
     worker: "Jomar Tandog",
     role: "Night Auditor · Brgy. Poblacion",
-    image: "/images/aven-resort-aerial.jpg",
+    image: "/images/aven-resort-aerial.png",
     story:
       "Night differential and mandatory 10-hour rest gaps lock automatically at handover. By sunrise, every centavo of community payroll is already reconciled.",
     tag: "₱184,642.50 Secured",

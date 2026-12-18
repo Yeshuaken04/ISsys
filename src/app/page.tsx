@@ -4,7 +4,7 @@ import TheDiveSection from "@/components/landing/TheDiveSection";
 import DayAtResortSection from "@/components/landing/DayAtResortSection";
 import {
   FairnessPreviewSection,
-  PricingAndFaqSection,
+  CommunityFaqSection,
   VoicesAndPartnersSection,
 } from "@/components/landing/EditorialSections";
 import CoastalFooter from "@/components/landing/CoastalFooter";
@@ -23,7 +23,7 @@ export default async function LandingPage() {
       <DayAtResortSection />
       <FairnessPreviewSection overview={overview} />
       <VoicesAndPartnersSection />
-      <PricingAndFaqSection />
+      <CommunityFaqSection />
       <CoastalFooter />
     </main>
   );

@@ -31,7 +31,7 @@ export default async function AboutImpactPage() {
           <div className="lg:col-span-7">
             <div className="overflow-hidden rounded-[14px] border border-[var(--hairline-strong)] bg-[#F8F5EE] p-2 shadow-tide">
               <img
-                src="/images/aven-resort-aerial.jpg"
+                src="/images/aven-resort-aerial.png"
                 alt="AVEN Baybayin Cove Resort aerial view"
                 className="duotone-aven aspect-[16/9] w-full rounded-[6px] object-cover"
               />
