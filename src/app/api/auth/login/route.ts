@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { token, expiresAt } = createSession(user);
+  const { token, expiresAt } = await createSession(user);
   const res = NextResponse.json({
     ok: true,
     user: { email: user.email, name: user.name, role: user.role, title: user.title },

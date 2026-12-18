@@ -5,6 +5,6 @@ export const dynamic = "force-dynamic";
 
 /** Restores the deterministic demo dataset (IS SYSTEM demo mode). */
 export async function POST() {
-  resetDemoData();
+  await resetDemoData();
   return NextResponse.json({ ok: true, message: "Demo data reset." });
 }

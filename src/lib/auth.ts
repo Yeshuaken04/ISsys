@@ -1,13 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
+import { and, eq, gt } from "drizzle-orm";
+import { db, isDbEnabled, schema } from "@/db";
 
 /**
- * IS SYSTEM session auth — in-memory, demo-grade.
+ * IS SYSTEM session auth.
  *
  * Passwords are stored as salted SHA-256 digests (never plaintext). Sessions
- * are random bearer tokens held in a server-side Map with a 12 h expiry and
- * mirrored into an httpOnly cookie. Swap this module for Supabase Auth / an
- * IdP later — every call site uses `getSession()` / `requireSession()`.
+ * are random bearer tokens mirrored into an httpOnly cookie. When DATABASE_URL
+ * is set they live in the Postgres `sessions` table so logins survive across
+ * serverless instances; otherwise they fall back to a per-process Map for
+ * local demo mode.
  */
 
 export type AuthRole = "admin" | "supervisor" | "staff";
@@ -54,11 +57,11 @@ const ACCOUNTS: Account[] = [
 ];
 
 // globalThis survives Next.js dev-mode module duplication between route
-// handlers and server components (same pattern as the CREMS demo store).
+// handlers and server components. Used only when the DB is unavailable.
 const globalForAuth = globalThis as typeof globalThis & {
   __isSystemSessions?: Map<string, SessionUser>;
 };
-const sessions = (globalForAuth.__isSystemSessions ??= new Map());
+const memorySessions = (globalForAuth.__isSystemSessions ??= new Map());
 
 export function verifyCredentials(email: string, password: string): AuthUser | null {
   const found = ACCOUNTS.find((a) => a.email === email.trim().toLowerCase());
@@ -67,20 +70,31 @@ export function verifyCredentials(email: string, password: string): AuthUser | n
   return { email: found.email, name: found.name, role: found.role, title: found.title };
 }
 
-export function createSession(user: AuthUser): { token: string; expiresAt: number } {
+export async function createSession(user: AuthUser): Promise<{ token: string; expiresAt: number }> {
   const token = randomBytes(24).toString("hex");
   const expiresAt = Date.now() + SESSION_TTL_MS;
-  sessions.set(token, { ...user, exp: expiresAt });
+
+  if (isDbEnabled && db) {
+    await db.insert(schema.sessions).values({
+      token,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      title: user.title,
+      expiresAt: new Date(expiresAt),
+    });
+  } else {
+    memorySessions.set(token, { ...user, exp: expiresAt });
+  }
   return { token, expiresAt };
 }
 
-export function destroySession(token: string): void {
-  sessions.delete(token);
-}
-
-function prune(): void {
-  const now = Date.now();
-  for (const [k, s] of sessions) if (s.exp <= now) sessions.delete(k);
+export async function destroySession(token: string): Promise<void> {
+  if (isDbEnabled && db) {
+    await db.delete(schema.sessions).where(eq(schema.sessions.token, token));
+  } else {
+    memorySessions.delete(token);
+  }
 }
 
 /** Read the current session from the request cookie jar (server components). */
@@ -88,9 +102,28 @@ export async function getSession(): Promise<SessionUser | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  prune();
-  const session = sessions.get(token);
-  return session && session.exp > Date.now() ? session : null;
+
+  if (isDbEnabled && db) {
+    const rows = await db
+      .select()
+      .from(schema.sessions)
+      .where(and(eq(schema.sessions.token, token), gt(schema.sessions.expiresAt, new Date())))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      email: row.email,
+      name: row.name,
+      role: row.role as AuthRole,
+      title: row.title,
+      exp: row.expiresAt.getTime(),
+    };
+  }
+
+  const now = Date.now();
+  for (const [k, s] of memorySessions) if (s.exp <= now) memorySessions.delete(k);
+  const session = memorySessions.get(token);
+  return session && session.exp > now ? session : null;
 }
 
 export const SESSION_COOKIE_NAME = SESSION_COOKIE;

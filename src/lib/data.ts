@@ -49,6 +49,7 @@ import {
   validateBarcode,
 } from "./scanner";
 import { checkGeofence, computeFairness, round, zoneCenter } from "./utils";
+import { loadStore, persistStore } from "@/db/persist";
 
 /**
  * IS SYSTEM · demo data layer.
@@ -64,7 +65,7 @@ import { checkGeofence, computeFairness, round, zoneCenter } from "./utils";
 /* Store row shapes (serialisable, mirror the retired Drizzle schema)  */
 /* ------------------------------------------------------------------ */
 
-interface ShiftRow {
+export interface ShiftRow {
   id: number;
   workerId: number;
   zoneSlug: string;
@@ -77,7 +78,7 @@ interface ShiftRow {
   sortIndex: number;
 }
 
-interface CorrectionRow {
+export interface CorrectionRow {
   id: number;
   workerId: number;
   attendanceDate: string;
@@ -88,7 +89,7 @@ interface CorrectionRow {
   createdAt: string;
 }
 
-interface TaskRow {
+export interface TaskRow {
   id: number;
   title: string;
   zoneSlug: string;
@@ -98,7 +99,7 @@ interface TaskRow {
   dueTime: string;
 }
 
-interface EvalRow {
+export interface EvalRow {
   id: number;
   workerId: number;
   reviewer: string;
@@ -111,7 +112,7 @@ interface EvalRow {
   createdAt: string;
 }
 
-interface TipRow {
+export interface TipRow {
   id: number;
   workerId: number;
   zoneSlug: string;
@@ -122,7 +123,7 @@ interface TipRow {
   createdAt: string;
 }
 
-interface SwapRow {
+export interface SwapRow {
   id: number;
   shiftId: number;
   requesterId: number;
@@ -133,7 +134,7 @@ interface SwapRow {
   decidedAt: string | null;
 }
 
-interface Store {
+export interface Store {
   workers: Worker[];
   attendance: AttendanceRecord[];
   shifts: ShiftRow[];
@@ -416,28 +417,46 @@ function buildStore(): Store {
 }
 
 let store: Store | null = null;
+let storePromise: Promise<Store> | null = null;
 
-function ensureSeeded(): void {
-  if (!store) store = buildStore();
+/**
+ * Resolve the store: Postgres (Supabase) when DATABASE_URL is set, otherwise
+ * the deterministic in-memory seed. First boot against an empty database
+ * seeds it and persists the seed so the demo data survives restarts.
+ */
+async function getStore(): Promise<Store> {
+  if (store) return store;
+  if (!storePromise) {
+    storePromise = (async () => {
+      const loaded = await loadStore();
+      const s = loaded ?? buildStore();
+      store = s;
+      if (!loaded) await persistStore(s);
+      return s;
+    })();
+  }
+  return storePromise;
 }
 
 /** Restore the deterministic demo dataset (used by /api/reset and Settings). */
-export function resetDemoData(): void {
-  store = buildStore();
+export async function resetDemoData(): Promise<void> {
+  const s = buildStore();
+  store = s;
+  storePromise = Promise.resolve(s);
+  await persistStore(s);
 }
 
 const PRIVACY_NOTICE_VERSION = "v1.2";
 const DPO_CONTACT = "privacy@aven-demo.example · Brgy. Look MDRRMO Desk, Mon–Fri 8:00–17:00";
 
 function logAudit(
+  s: Store,
   actor: string,
   action: AuditEntry["action"],
   entity: string,
   entityId: string,
   detail: string,
 ): void {
-  ensureSeeded();
-  const s = store!;
   s.auditLog.unshift({
     id: s.nextId.audit++,
     actor,
@@ -573,8 +592,7 @@ function buildStats(
 /* ------------------------------------------------------------------ */
 
 export async function getOverview(): Promise<OverviewPayload> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const now = new Date();
 
   const workerList = s.workers;
@@ -748,8 +766,7 @@ export async function getOverview(): Promise<OverviewPayload> {
 /* ------------------------------------------------------------------ */
 
 export async function recordPunch(payload: ClockPayload): Promise<ClockResult> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const now = new Date();
 
   // Scanner pipeline (ported from capstone): a raw credential payload is
@@ -837,7 +854,8 @@ export async function recordPunch(payload: ClockPayload): Promise<ClockResult> {
     latest.hours = hours;
     latest.status = status;
     latest.withinGeofence = latest.withinGeofence && geo.within;
-    logAudit(worker.fullName, "punch", "attendance", worker.code, `Clocked out · ${hours.toFixed(2)} h · ${status}`);
+    logAudit(s, worker.fullName, "punch", "attendance", worker.code, `Clocked out · ${hours.toFixed(2)} h · ${status}`);
+    await persistStore(s);
 
     return {
       ok: true,
@@ -887,7 +905,8 @@ export async function recordPunch(payload: ClockPayload): Promise<ClockResult> {
       : `Clocked in ${geo.distanceM} m outside the 150 m cove geofence — flagged for review`,
   };
   s.attendance.push(record);
-  logAudit(worker.fullName, "punch", "attendance", worker.code, `Clocked in at ${zoneBySlug(zoneSlug).name} · ${record.status}${geo.within ? "" : " · outside geofence"}`);
+  logAudit(s, worker.fullName, "punch", "attendance", worker.code, `Clocked in at ${zoneBySlug(zoneSlug).name} · ${record.status}${geo.within ? "" : " · outside geofence"}`);
+  await persistStore(s);
 
   return {
     ok: true,
@@ -906,8 +925,8 @@ export async function updateShiftStatus(
   id: number,
   status: ShiftStatus,
 ): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const shift = store!.shifts.find((s) => s.id === id);
+  const s = await getStore();
+  const shift = s.shifts.find((sh) => sh.id === id);
   if (!shift) return { ok: false, message: "Shift not found." };
   shift.status = status;
   shift.note =
@@ -916,6 +935,7 @@ export async function updateShiftStatus(
       : status === "conflict"
         ? "<10h rest gap — rebalance recommended"
         : "Awaiting supervisor review";
+  await persistStore(s);
   return { ok: true, message: `Shift #${id} marked ${status.replace("_", " ")}` };
 }
 
@@ -923,14 +943,15 @@ export async function approveAllPending(): Promise<{
   ok: boolean;
   approved: number;
 }> {
-  ensureSeeded();
-  const targets = store!.shifts.filter(
-    (s) => s.status === "swap_requested" || s.status === "scheduled",
+  const s = await getStore();
+  const targets = s.shifts.filter(
+    (sh) => sh.status === "swap_requested" || sh.status === "scheduled",
   );
-  for (const s of targets) {
-    s.status = "approved";
-    s.note = "";
+  for (const sh of targets) {
+    sh.status = "approved";
+    sh.note = "";
   }
+  await persistStore(s);
   return { ok: true, approved: targets.length };
 }
 
@@ -944,8 +965,7 @@ export async function optimizeShifts(): Promise<{
   rebalanced: number;
   message: string;
 }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
 
   const countByWorker = new Map<number, number>();
   for (const sh of s.shifts) {
@@ -983,6 +1003,7 @@ export async function optimizeShifts(): Promise<{
     }
   }
 
+  await persistStore(s);
   return {
     ok: true,
     rebalanced,
@@ -1000,14 +1021,14 @@ export async function createBroadcast(input: {
   zoneSlug?: string | null;
   author?: string;
 }): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
+  const s = await getStore();
   const title = input.title.trim();
   const body = input.body.trim();
   if (title.length < 4 || body.length < 8) {
     return { ok: false, message: "Broadcast needs a title and a fuller message." };
   }
-  store!.broadcasts.push({
-    id: store!.nextId.broadcasts++,
+  s.broadcasts.push({
+    id: s.nextId.broadcasts++,
     severity: (input.severity ?? "info") as Broadcast["severity"],
     title,
     body,
@@ -1015,7 +1036,8 @@ export async function createBroadcast(input: {
     author: input.author ?? "AVEN Duty Desk",
     createdAt: new Date().toISOString(),
   });
-  logAudit(input.author ?? "AVEN Duty Desk", "create", "broadcast", `BC-${store!.nextId.broadcasts - 1}`, title);
+  logAudit(s, input.author ?? "AVEN Duty Desk", "create", "broadcast", `BC-${s.nextId.broadcasts - 1}`, title);
+  await persistStore(s);
   return { ok: true, message: "Broadcast sent to every on-shift device." };
 }
 
@@ -1030,8 +1052,7 @@ export async function createWorker(input: {
   pin?: string;
   hourlyRate?: number;
 }): Promise<{ ok: boolean; message: string; worker?: Worker }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const fullName = input.fullName.trim();
   if (fullName.split(" ").filter(Boolean).length < 2) {
     return { ok: false, message: "Enter the employee's first and last name." };
@@ -1072,7 +1093,8 @@ export async function createWorker(input: {
     joinedAt: new Date().toISOString(),
   };
   s.workers.push(worker);
-  logAudit("Admin", "create", "worker", nextCode, `${fullName} onboarded · ${input.role} · ${input.zoneSlug}`);
+  logAudit(s, "Admin", "create", "worker", nextCode, `${fullName} onboarded · ${input.role} · ${input.zoneSlug}`);
+  await persistStore(s);
 
   return {
     ok: true,
@@ -1134,8 +1156,7 @@ export async function createTip(input: {
   note?: string;
   zoneSlug?: string;
 }): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const worker = s.workers.find((w) => w.id === input.workerId);
   if (!worker) return { ok: false, message: "Unknown worker." };
   const amount = Number(input.amount);
@@ -1154,7 +1175,8 @@ export async function createTip(input: {
     createdAt: new Date().toISOString(),
   };
   s.tips.push(tip);
-  logAudit("Supervisor", "create", "tip", `TIP-${tip.id}`, `${worker.fullName} · PHP ${tip.amount} tip recorded`);
+  logAudit(s, "Supervisor", "create", "tip", `TIP-${tip.id}`, `${worker.fullName} · PHP ${tip.amount} tip recorded`);
+  await persistStore(s);
   return { ok: true, message: `PHP ${tip.amount.toFixed(2)} tip logged for ${worker.fullName}.` };
 }
 
@@ -1163,8 +1185,7 @@ export async function createSwapRequest(input: {
   targetWorkerId: number;
   note?: string;
 }): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const shift = s.shifts.find((sh) => sh.id === input.shiftId);
   if (!shift) return { ok: false, message: "Shift not found." };
   if (shift.status === "swap_requested") {
@@ -1191,12 +1212,14 @@ export async function createSwapRequest(input: {
   s.swaps.push(swap);
   shift.status = "swap_requested";
   logAudit(
+    s,
     requester?.fullName ?? "Worker",
     "create",
     "swap_request",
     `SW-${swap.id}`,
     `Swap requested: ${requester?.fullName ?? "?"} → ${target.fullName} for ${shift.shiftDate} ${shift.startTime}`,
   );
+  await persistStore(s);
   return { ok: true, message: `Swap request sent to ${target.fullName}.` };
 }
 
@@ -1204,8 +1227,7 @@ export async function decideSwap(
   id: number,
   decision: "approved" | "declined",
 ): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const swap = s.swaps.find((sw) => sw.id === id);
   if (!swap) return { ok: false, message: "Swap request not found." };
   if (swap.status !== "pending") {
@@ -1241,12 +1263,14 @@ export async function decideSwap(
   swap.status = decision;
   swap.decidedAt = new Date().toISOString();
   logAudit(
+    s,
     "Supervisor",
     decision === "approved" ? "approve" : "reject",
     "swap_request",
     `SW-${swap.id}`,
     `Swap ${decision} · ${requester?.fullName ?? "?"} → ${target?.fullName ?? "?"} · ${shift?.shiftDate ?? ""}`,
   );
+  await persistStore(s);
   return {
     ok: true,
     message:
@@ -1266,8 +1290,7 @@ function addDays(date: string, days: number): string {
 export async function copyWeekShifts(
   startDate: string,
 ): Promise<{ ok: boolean; message: string; copied: number; skipped: number }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
     return { ok: false, message: "Start date must be YYYY-MM-DD.", copied: 0, skipped: 0 };
   }
@@ -1303,7 +1326,8 @@ export async function copyWeekShifts(
     });
     copied++;
   }
-  logAudit("Supervisor", "create", "shift", `WEEK-${startDate}`, `Copied ${copied} shifts forward one week (${skipped} overlaps skipped)`);
+  logAudit(s, "Supervisor", "create", "shift", `WEEK-${startDate}`, `Copied ${copied} shifts forward one week (${skipped} overlaps skipped)`);
+  await persistStore(s);
   return {
     ok: true,
     message: `${copied} shifts copied forward one week${skipped ? ` · ${skipped} overlaps skipped` : ""}.`,
@@ -1315,8 +1339,7 @@ export async function copyWeekShifts(
 export async function importWorkers(
   rows: WorkerImportRow[],
 ): Promise<WorkerImportResult> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
 
   if (!Array.isArray(rows) || rows.length === 0) {
     return { ok: false, message: "No rows to import.", imported: 0, skipped: 0, rowErrors: [], codes: [] };
@@ -1425,12 +1448,14 @@ export async function importWorkers(
   s.workers.push(...accepted);
   if (accepted.length > 0) {
     logAudit(
+      s,
       "People Ops",
       "import",
       "import_batch",
       `IMP-${new Date().toISOString().slice(0, 10)}`,
       `Bulk import: ${accepted.length} worker${accepted.length === 1 ? "" : "s"} onboarded (${codes[0]}…${codes[codes.length - 1]}) · ${rowErrors.length} row${rowErrors.length === 1 ? "" : "s"} rejected`,
     );
+    await persistStore(s);
   }
 
   const imported = accepted.length;
@@ -1452,11 +1477,12 @@ export async function updateCorrectionStatus(
   id: number,
   status: "approved" | "rejected",
 ): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const c = store!.corrections.find((row) => row.id === id);
+  const s = await getStore();
+  const c = s.corrections.find((row) => row.id === id);
   if (!c) return { ok: false, message: "Correction not found." };
   c.status = status;
-  logAudit("Supervisor", status === "approved" ? "approve" : "reject", "correction", `CR-${id}`, `Correction ${status}`);
+  logAudit(s, "Supervisor", status === "approved" ? "approve" : "reject", "correction", `CR-${id}`, `Correction ${status}`);
+  await persistStore(s);
   return { ok: true, message: `Correction #${id} ${status}.` };
 }
 
@@ -1467,8 +1493,7 @@ export async function createCorrection(input: {
   requestedOut: string;
   reason: string;
 }): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   if (!s.workers.some((w) => w.id === input.workerId)) {
     return { ok: false, message: "Unknown worker." };
   }
@@ -1483,7 +1508,8 @@ export async function createCorrection(input: {
     createdAt: new Date().toISOString(),
   });
   const wName = s.workers.find((w) => w.id === input.workerId)?.fullName ?? "Worker";
-  logAudit(wName, "create", "correction", `CR-${s.nextId.corrections - 1}`, `Correction for ${input.attendanceDate}`);
+  logAudit(s, wName, "create", "correction", `CR-${s.nextId.corrections - 1}`, `Correction for ${input.attendanceDate}`);
+  await persistStore(s);
   return { ok: true, message: "Correction request sent to your supervisor." };
 }
 
@@ -1491,10 +1517,11 @@ export async function updateTaskStatus(
   id: number,
   status: "todo" | "in_progress" | "done",
 ): Promise<{ ok: boolean }> {
-  ensureSeeded();
-  const t = store!.tasks.find((row) => row.id === id);
+  const s = await getStore();
+  const t = s.tasks.find((row) => row.id === id);
   if (!t) return { ok: false };
   t.status = status;
+  await persistStore(s);
   return { ok: true };
 }
 
@@ -1502,10 +1529,11 @@ export async function updateApplicantStage(
   id: number,
   stage: "applicant" | "interview" | "trial" | "hired",
 ): Promise<{ ok: boolean }> {
-  ensureSeeded();
-  const a = store!.applicants.find((row) => row.id === id);
+  const s = await getStore();
+  const a = s.applicants.find((row) => row.id === id);
   if (!a) return { ok: false };
   a.stage = stage;
+  await persistStore(s);
   return { ok: true };
 }
 
@@ -1519,8 +1547,7 @@ export async function createEvaluation(input: {
   guestCare: number;
   summary: string;
 }): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   if (!s.workers.some((w) => w.id === input.workerId)) {
     return { ok: false, message: "Unknown worker." };
   }
@@ -1529,6 +1556,7 @@ export async function createEvaluation(input: {
     ...input,
     createdAt: new Date().toISOString(),
   });
+  await persistStore(s);
   return { ok: true, message: "Evaluation saved to employee 201 file." };
 }
 
@@ -1551,8 +1579,7 @@ export async function submitRegistration(input: {
   dataConsent: boolean;
   sensitiveConsent: boolean;
 }): Promise<{ ok: boolean; message: string; id?: number }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const fullName = input.fullName.trim();
   if (fullName.split(" ").filter(Boolean).length < 2) {
     return { ok: false, message: "Please enter your first and last name." };
@@ -1596,7 +1623,8 @@ export async function submitRegistration(input: {
     submittedAt: new Date().toISOString(),
   };
   s.registrations.push(reg);
-  logAudit("Public invite", "create", "registration", `REG-${reg.id}`, `${fullName} submitted self-registration`);
+  logAudit(s, "Public invite", "create", "registration", `REG-${reg.id}`, `${fullName} submitted self-registration`);
+  await persistStore(s);
   return { ok: true, message: "Registration received — People Ops will review it shortly.", id: reg.id };
 }
 
@@ -1605,8 +1633,7 @@ export async function reviewRegistration(
   decision: "approve" | "changes" | "reject",
   note: string,
 ): Promise<{ ok: boolean; message: string; employeeCode?: string }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const reg = s.registrations.find((r) => r.id === id);
   if (!reg) return { ok: false, message: "Registration not found." };
   if (reg.status !== "pending" && reg.status !== "changes_requested") {
@@ -1682,19 +1709,22 @@ export async function reviewRegistration(
         withdrawnAt: null,
       });
     }
-    logAudit("People Ops", "approve", "registration", `REG-${reg.id}`, `${reg.fullName} approved → ${code} (${reg.role})`);
+    logAudit(s, "People Ops", "approve", "registration", `REG-${reg.id}`, `${reg.fullName} approved → ${code} (${reg.role})`);
+    await persistStore(s);
     return { ok: true, message: `${reg.fullName} activated with Digital ID ${code}.`, employeeCode: code };
   }
 
   reg.status = decision === "changes" ? "changes_requested" : "rejected";
   reg.reviewerNote = note.trim();
   logAudit(
+    s,
     "People Ops",
     decision === "changes" ? "edit" : "reject",
     "registration",
     `REG-${reg.id}`,
     `${reg.fullName}: ${decision === "changes" ? "changes requested" : "rejected"}${note.trim() ? ` — ${note.trim()}` : ""}`,
   );
+  await persistStore(s);
   return {
     ok: true,
     message:
@@ -1707,8 +1737,7 @@ export async function reviewRegistration(
 export async function withdrawConsent(
   consentId: number,
 ): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const c = s.consents.find((row) => row.id === consentId);
   if (!c) return { ok: false, message: "Consent record not found." };
   if (c.withdrawnAt) return { ok: true, message: "Consent already withdrawn." };
@@ -1717,7 +1746,8 @@ export async function withdrawConsent(
     const w = s.workers.find((row) => row.id === c.workerId);
     if (w) w.avatarHue = -1; // sentinel: initials-only avatar, photo hidden
   }
-  logAudit("Employee", "consent_withdraw", "consent", `CN-${c.id}`, `${c.workerName} withdrew ${c.kind.replace("_", " ")} consent (v${c.version})`);
+  logAudit(s, "Employee", "consent_withdraw", "consent", `CN-${c.id}`, `${c.workerName} withdrew ${c.kind.replace("_", " ")} consent (v${c.version})`);
+  await persistStore(s);
   return { ok: true, message: `${c.kind.replace("_", " ")} consent withdrawn — related data is now hidden.` };
 }
 
@@ -1726,8 +1756,7 @@ export async function createDsrRequest(input: {
   kind: DataSubjectRequest["kind"];
   detail: string;
 }): Promise<{ ok: boolean; message: string }> {
-  ensureSeeded();
-  const s = store!;
+  const s = await getStore();
   const w = s.workers.find((row) => row.id === input.workerId);
   if (!w) return { ok: false, message: "Unknown worker." };
   const due = new Date(Date.now() + 15 * 24 * 3_600_000).toISOString().slice(0, 10);
@@ -1741,7 +1770,8 @@ export async function createDsrRequest(input: {
     dueDate: due,
     createdAt: new Date().toISOString(),
   });
-  logAudit(w.fullName, "create", "dsr_request", `DSR-${s.nextId.dsr - 1}`, `${input.kind} request filed`);
+  logAudit(s, w.fullName, "create", "dsr_request", `DSR-${s.nextId.dsr - 1}`, `${input.kind} request filed`);
+  await persistStore(s);
   return { ok: true, message: "Data-subject request received — the DPO will respond within 15 days." };
 }
 
@@ -1749,11 +1779,12 @@ export async function updateDsrStatus(
   id: number,
   status: DataSubjectRequest["status"],
 ): Promise<{ ok: boolean }> {
-  ensureSeeded();
-  const d = store!.dsrRequests.find((row) => row.id === id);
+  const s = await getStore();
+  const d = s.dsrRequests.find((row) => row.id === id);
   if (!d) return { ok: false };
   d.status = status;
-  logAudit("DPO", "edit", "dsr_request", `DSR-${id}`, `Status → ${status}`);
+  logAudit(s, "DPO", "edit", "dsr_request", `DSR-${id}`, `Status → ${status}`);
+  await persistStore(s);
   return { ok: true };
 }
 

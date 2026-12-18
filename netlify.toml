@@ -1,0 +1,9 @@
+# IS SYSTEM (CREMS) — Netlify deploy config
+# Requires the Netlify Next.js runtime plugin for Next 16.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"

@@ -138,3 +138,88 @@ export const broadcasts = pgTable("broadcasts", {
   author: text("author").notNull().default("AVEN Duty Desk"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const tips = pgTable("tips", {
+  id: serial("id").primaryKey(),
+  workerId: integer("worker_id").notNull(),
+  zoneSlug: text("zone_slug").notNull(),
+  amount: real("amount").notNull().default(0),
+  hours: real("hours").notNull().default(0),
+  note: text("note").notNull().default(""),
+  entryDate: text("entry_date").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const swaps = pgTable("swaps", {
+  id: serial("id").primaryKey(),
+  shiftId: integer("shift_id").notNull(),
+  requesterId: integer("requester_id").notNull(),
+  targetId: integer("target_id").notNull(),
+  note: text("note").notNull().default(""),
+  status: text("status").notNull().default("pending"), // pending | approved | declined
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+});
+
+export const registrations = pgTable("registrations", {
+  id: serial("id").primaryKey(),
+  token: text("token").notNull(),
+  fullName: text("full_name").notNull(),
+  phone: text("phone").notNull().default(""),
+  email: text("email").notNull().default(""),
+  role: text("role").notNull().default("Staff"),
+  department: text("department").notNull().default("Front Desk"),
+  zoneSlug: text("zone_slug").notNull().default("gate"),
+  barangay: text("barangay").notNull().default("Brgy. Look"),
+  emergencyContact: text("emergency_contact").notNull().default(""),
+  certifications: text("certifications").array().notNull().default([]),
+  photoConsent: boolean("photo_consent").notNull().default(false),
+  dataConsent: boolean("data_consent").notNull().default(false),
+  sensitiveConsent: boolean("sensitive_consent").notNull().default(false),
+  privacyNoticeVersion: text("privacy_notice_version").notNull().default("v1.2"),
+  status: text("status").notNull().default("pending"), // pending | approved | changes_requested | rejected
+  reviewerNote: text("reviewer_note").notNull().default(""),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+  workerId: integer("worker_id"),
+  employeeCode: text("employee_code"),
+});
+
+export const consents = pgTable("consents", {
+  id: serial("id").primaryKey(),
+  workerId: integer("worker_id").notNull(),
+  workerName: text("worker_name").notNull(),
+  kind: text("kind").notNull(), // data_processing | photo_use | sensitive_fields | marketing
+  version: text("version").notNull().default("v1.2"),
+  grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+  withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+});
+
+export const dsrRequests = pgTable("dsr_requests", {
+  id: serial("id").primaryKey(),
+  workerId: integer("worker_id").notNull(),
+  workerName: text("worker_name").notNull(),
+  kind: text("kind").notNull(), // access | rectification | erasure | portability | objection
+  detail: text("detail").notNull().default(""),
+  status: text("status").notNull().default("received"), // received | in_review | fulfilled | rejected
+  dueDate: text("due_date").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const auditLog = pgTable("audit_log", {
+  id: serial("id").primaryKey(),
+  actor: text("actor").notNull(),
+  action: text("action").notNull(),
+  entity: text("entity").notNull(),
+  entityId: text("entity_id").notNull().default(""),
+  detail: text("detail").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const sessions = pgTable("sessions", {
+  token: text("token").primaryKey(),
+  email: text("email").notNull(),
+  name: text("name").notNull(),
+  role: text("role").notNull(),
+  title: text("title").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
